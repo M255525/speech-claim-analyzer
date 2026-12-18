@@ -23,4 +23,11 @@ eq(E.cleanAi({ type: '事實', tags: [], emo: { k: '緊張', n: 9, quote: '擔�
 eq(E.cleanAi({ tags: [], emo: { k: '緊張', n: 2, quote: '沒說過' } }, '我擔心').emo.k, '平穩'); eq(E.cleanAi({ tags: [], emo: { k: '憂鬱症', n: 2, quote: '我' } }, '我擔心').emo.k, '平穩');
 { const g = E.normSegs([{ t: 0, e: 4, x: '我很生氣', p: 3 }, { t: 20, e: 22, x: '謝謝', p: '9' }, { t: 60, e: 61, x: '好', p: null }]), a2 = {}; g.forEach(x => a2[x.id] = E.ruleAnalyze(x.text)); eq(g.map(x => x.p), [3, 3, undefined]);
   const L = t => E.live(g, a2, t); eq(L(0).w, 0); ok(L(2).v < 0 && L(2).p === 1 && L(2).emo['生氣'] > .6); ok(L(12).emo['生氣'] < L(2).emo['生氣']); ok(L(21).v > L(12).v); eq(L(55).w, 0); eq(L(60.5).p, null); }
+{ const A = createRequire(import.meta.url)('../av.js'), sg = [{ id: 's1', t: 0, e: 20 }, { id: 's2', t: 25, e: 30 }], av = {};
+  for (let b = 0; b <= 120; b++) { const w = Math.abs(Math.sin(b * .9)); av[b] = [30 + w * 40, 100 + w * 60, w * 50, 10, 5, b % 7, null]; }
+  const N = A.norm({ ...av, x: [1], 5: 'bad', 999999999: [1, 1, 1, 1, 1, 1, 1] }); eq(Object.keys(N).length, 120); eq(N[1].length, 7); eq(A.norm(null), {});
+  const r = A.relate(N, sg, () => 0, () => 0); ok(r[0].ok && r[0].r > .95, 'sync'); ok(!r[3].ok); eq(r[3].why, '資料不足'); ok(A.sync(N, 10) > .9); eq(A.sync({}, 10), null);
+  const bs = A.base(N, sg); ok(bs.got > 90 && bs.face === bs.got); eq(A.lev(bs, 'vol', 0), 0); eq(A.lev(bs, 'vol', 100), 1); eq(A.lev(bs, 'brow', 10), null); eq(A.base({}, sg).r.vol, null); eq(A.at({}, 3).any, false);
+  for (const f of [90, 130, 220, 350]) { const x = Float32Array.from({ length: 4096 }, (_, i) => .2 * Math.sin(2 * Math.PI * f * i / 48000) + .1 * Math.sin(4 * Math.PI * f * i / 48000)), p = A.pitch(x, 48000); ok(Math.abs(p - f) / f < .04, f + ' ' + p); } eq(A.pitch(new Float32Array(4096), 48000), null);
+  eq(A.pearson([[1, 1], [1, 2], [1, 3]]), null); }
 console.log('ok', n); for (const x of me) console.log(x.id, E.fmt(x.t), an[x.id].type, an[x.id].tags.map(t => E.CODES[t.code].name + '「' + t.quote + '」').join(' ')); console.log(st);

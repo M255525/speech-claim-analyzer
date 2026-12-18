@@ -3,7 +3,7 @@
    標記規則、提示詞、AI 回覆清理都在 engine.js（window.SCA）。 */
 (function(){
 'use strict';
-var E = window.SCA, PFX = 'sca.', APP = 'speech-claim-analyzer';
+var E = window.SCA, A = window.SCAV, PFX = 'sca.', APP = 'speech-claim-analyzer';
 function lsGet(k){ try{ return localStorage.getItem(PFX + k); }catch(e){ return null; } }
 function lsSet(k, v){ try{ localStorage.setItem(PFX + k, v); return true; }catch(e){ return false; } }
 function lsDel(k){ try{ localStorage.removeItem(PFX + k); }catch(e){} }
@@ -20,7 +20,7 @@ var TABS = [['source', '1 選影片'], ['live', '2 即時分析'], ['report', '3
 var SRC = {ai:'AI 讀取 YouTube', paste:'貼上的逐字稿', sample:'虛構範例'};
 
 /* ---------- 資料 ---------- */
-function blank(){ return {vid:'', url:'', title:'', range:['', ''], src:'', segs:[], spk:{}, target:'', an:{}, sum:null, edits:0, model:''}; }
+function blank(){ return {vid:'', url:'', title:'', range:['', ''], src:'', segs:[], spk:{}, target:'', an:{}, sum:null, edits:0, model:'', av:{}, avVid:''}; }
 function normState(s){
   var b = blank(); s = s && typeof s === 'object' ? s : {};
   ['url', 'title', 'target', 'model'].forEach(function(k){ b[k] = String(s[k] || '').slice(0, 300); });
@@ -32,6 +32,7 @@ function normState(s){
     var a = s.an && s.an[x.id]; if(!a || !Array.isArray(a.tags)){ b.an[x.id] = E.ruleAnalyze(x.text); return; }
     var c = E.cleanAi(a, x.text); c.src = a.src === 'ai' ? 'ai' : 'rule'; c.edited = !!a.edited; delete c.dropped; b.an[x.id] = c;
   });
+  b.av = A.norm(s.av); b.avVid = String(s.avVid || '').slice(0, 20);
   if(s.sum){ b.sum = E.cleanSummary(s.sum, b.segs); b.sum.demo = !!s.sum.demo; }
   if(!b.segs.some(function(x){ return x.spk === b.target; })) b.target = mainSpk(b.segs);
   return b;
@@ -47,8 +48,11 @@ function seg(id){ return S.segs.filter(function(x){ return x.id === id; })[0]; }
 function setSegs(segs, o){
   S.segs = segs; S.an = {}; segs.forEach(function(x){ S.an[x.id] = E.ruleAnalyze(x.text); });
   S.spk = o.spk || {}; S.src = o.src; S.title = o.title || ''; S.target = o.target || mainSpk(segs); S.sum = o.sum || null; S.edits = 0; S.model = o.model || '';
+  if(S.src === 'sample'){ S.av = A.fake(segs, segV); S.avVid = 'sample'; } else if(!S.vid || S.avVid !== S.vid){ S.av = {}; S.avVid = ''; }
   V.t = 0; save();
 }
+function segV(x){ return E.emoV(S.an[x.id].emo); }
+function segN(x){ return S.an[x.id].emo.n; }
 
 /* ---------- 分頁 1：來源 ---------- */
 function sourceHTML(){
@@ -171,7 +175,7 @@ function liveHTML(){
   return '<div id="liveMsg">' + msgHTML() + '</div><div class="live"><div class="side"><div class="screenwrap"><div class="screen" id="screen"></div><div class="trans" id="trans"></div><div class="lb" id="lb"></div></div>' +
     '<div><div class="card"><h3>鎖定誰的發言</h3><div class="pick" id="pick"></div><p class="small" id="pickNote"></p></div><div class="tally" id="tally"></div>' +
     '<div class="btns"><button class="btn" data-act="ai" id="aiBtn">AI 深入分析</button><button class="btn alt" data-act="copyAn">複製提示詞</button><button class="btn alt" data-act="pasteAi">貼回 AI 回覆</button></div></div></div>' +
-    '<div><div class="tools"><label><input type="checkbox" id="optAll"' + (V.all ? ' checked' : '') + '>一次顯示全部</label><label><input type="checkbox" id="optOnly"' + (V.only ? ' checked' : '') + '>只看鎖定人物</label><span class="grow"></span><button class="ibtn" data-act="pdf">輸出 PDF</button><button class="ibtn danger" data-act="clear">清除內容</button></div><div class="sheet" id="sheet" tabindex="0" aria-label="逐句標記"></div></div></div>';
+    '<div><div class="tools"><label><input type="checkbox" id="optAll"' + (V.all ? ' checked' : '') + '>一次顯示全部</label><label><input type="checkbox" id="optOnly"' + (V.only ? ' checked' : '') + '>只看鎖定人物</label><span class="grow"></span><button class="ibtn" data-act="pdf">輸出 PDF</button><button class="ibtn danger" data-act="clear">清除內容</button></div><div class="av" id="av"></div><div class="sheet" id="sheet" tabindex="0" aria-label="逐句標記"></div></div></div>';
 }
 function drawPick(){
   if(!$('pick')) return; var sp = speakers();
@@ -198,6 +202,7 @@ function drawSheet(){
   var b = $('sheet'); if(!b) return; var v = visible(); shown = v.length; nowId = '';
   b.innerHTML = v.length ? v.map(lineHTML).join('') : '<div class="empty">按播放後，說到哪一句，標記就出現到哪一句。<br>想直接看全部，請勾選「一次顯示全部」。</div>';
   mark(true); drawTally(); if($('b-v')){ redrawStrip(); drawBars(); } else buildBars();
+  if($('avFace')){ AV.dirty = true; drawAv(); } else buildAv();
 }
 function drawTally(){
   if(!$('tally')) return; var me = mine().filter(function(x){ return V.all || V.t > 0 && x.t <= V.t + .05; }), st = E.stats(me, S.an);
@@ -240,7 +245,73 @@ function mark(jump){
 function onTime(t){
   V.t = t; if(V.tab !== 'live' || !$('sheet')) return;
   if(!V.all){ var v = visible(); if(v.length !== shown){ if(shown > 0 && v.length > shown){ $('sheet').insertAdjacentHTML('beforeend', v.slice(shown).map(lineHTML).join('')); shown = v.length; drawTally(); } else drawSheet(); } }
-  mark(); drawBars(); drawClock();
+  mark(); drawBars(); if(!A.active()) drawAv(); drawClock();
+}
+
+/* ---------- 語調、嘴巴、臉部（計算與收集在 av.js） ---------- */
+var AV = {lm:null, lt:0, ar:1, n:0, err:'', bs:null, dirty:false, acc:{}, sv:0, pick:'big', audio:true};
+var AVG = [['語調', [['vol', '音量'], ['f0', '音高'], ['swing', '語調起伏']]], ['嘴巴', [['jaw', '張開'], ['smile', '嘴角上揚'], ['down', '嘴角下垂']]], ['臉部', [['frown', '皺眉'], ['brow', '挑眉']]]];
+function hasAv(){ return Object.keys(S.av).length > 0; }
+function avBase(){ if(!AV.bs || AV.dirty){ AV.bs = A.base(S.av, mine()); AV.dirty = false; } return AV.bs; }
+function buildAv(){
+  var b = $('av'); if(!b) return; AV.dirty = true; var on = A.active(), smp = S.src === 'sample';
+  b.innerHTML = '<div class="avh"><b>語調・嘴巴・臉部</b><span id="avNote" class="small"></span><span class="grow"></span>' +
+    (smp ? '' : on ? '<label class="small">看哪張臉 <select id="avPick"><option value="big">最大的</option><option value="left">最左邊</option><option value="right">最右邊</option></select></label><button class="ibtn danger" data-act="avStop">停止收集</button>' : '<button class="ibtn" data-act="avAsk">' + (hasAv() ? '繼續收集' : '開始收集') + '</button>') + '</div>' +
+    '<div class="avg"><canvas id="avFace" width="240" height="280" role="img" aria-label="臉部與嘴巴描線"></canvas><div class="avb">' + AVG.map(function(g){ return '<div><em>' + g[0] + '</em>' + g[1].map(function(x){ return '<div class="lr c-av" title="' + (A.READ[x[0]] || '和這個人自己的平常狀態相比') + '"><span>' + x[1] + '</span><i><u id="a-' + x[0] + '"></u></i></div>'; }).join('') + '</div>'; }).join('') + '</div><canvas id="avLane"></canvas></div>' +
+    '<p class="avr" id="avRel"></p>';
+  if($('avPick')) $('avPick').value = AV.pick; drawAv();
+}
+function drawFace(o, bs){
+  var c = $('avFace'); if(!c) return; var g = c.getContext('2d'), W = 240, H = 280; g.clearRect(0, 0, W, H); g.lineCap = 'round'; var cn = A.conn();
+  if(AV.lm && cn && performance.now() - AV.lt < 500){
+    var L = AV.lm, x0 = 1, x1 = 0, y0 = 1, y1 = 0; L.forEach(function(p){ x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); });
+    var k = Math.min((W - 24) / ((x1 - x0) * AV.ar), (H - 24) / (y1 - y0)), X = function(p){ return W / 2 + (p.x - (x0 + x1) / 2) * AV.ar * k; }, Y = function(p){ return H / 2 + (p.y - (y0 + y1) / 2) * k; };
+    var line = function(a, col, w){ g.strokeStyle = col; g.lineWidth = w; g.beginPath(); a.forEach(function(q){ g.moveTo(X(L[q.start]), Y(L[q.start])); g.lineTo(X(L[q.end]), Y(L[q.end])); }); g.stroke(); };
+    line(cn.line, '#8793A6', 2.5); line(cn.brow, '#24324A', 4); line(cn.lips, '#24324A', 4.5); return;
+  }
+  var v = function(k){ return o.jaw === null ? 0 : A.lev(bs, k, o[k]) || 0; }, no = o.jaw === null, ink = no ? '#C5CDD9' : '#24324A', soft = no ? '#DCE2EA' : '#8793A6';
+  g.lineWidth = 3; g.strokeStyle = soft; g.beginPath(); g.ellipse(120, 140, 88, 118, 0, 0, 7); g.stroke();
+  [-1, 1].forEach(function(s){ g.strokeStyle = soft; g.beginPath(); g.ellipse(120 + s * 36, 118, 15, 8, 0, 0, 7); g.stroke(); g.strokeStyle = ink; g.lineWidth = 5; var y = 92 - v('brow') * 13; g.beginPath(); g.moveTo(120 + s * 58, y + 3); g.quadraticCurveTo(120 + s * 38, y - 7, 120 + s * 18, y + v('frown') * 13); g.stroke(); g.lineWidth = 3; });
+  var cy = 198, w = 34 + v('smile') * 9, cr = (v('down') - v('smile')) * 13, j = v('jaw') * 30; g.strokeStyle = ink; g.lineWidth = 5; g.beginPath(); g.moveTo(120 - w, cy + cr); g.quadraticCurveTo(120, cy - 5 - cr * .4, 120 + w, cy + cr); g.quadraticCurveTo(120, cy + 7 + j * 2 - cr * .4, 120 - w, cy + cr); g.closePath(); if(j > 4){ g.fillStyle = '#D9DFE8'; g.fill(); } g.stroke();
+}
+function drawLanes(bs){
+  var c = $('avLane'); if(!c) return; var d = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight; if(!W) return; if(c.width !== Math.round(W * d) || c.height !== Math.round(H * d)){ c.width = Math.round(W * d); c.height = Math.round(H * d); }
+  var g = c.getContext('2d'), R = [['vol', '音量'], ['f0', '音高'], ['jaw', '張嘴'], ['smile', '微笑'], ['frown', '皺眉']], rh = (H - 16) / R.length, t0 = Math.max(0, V.t - 14), t1 = t0 + 18, lx = 34, X = function(t){ return lx + (t - t0) / (t1 - t0) * (W - lx); };
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H); g.font = '11px "Noto Sans TC",sans-serif'; g.textBaseline = 'middle';
+  mine().forEach(function(x){ if(x.e < t0 || x.t > t1) return; var v = segV(x), n = segN(x), a = Math.max(lx, X(x.t)), b = Math.min(W, X(x.e)); g.fillStyle = '#EEF2F8'; g.fillRect(a, 0, b - a, H - 16); g.fillStyle = v > 0 ? '#6A4BB0' : v < 0 ? '#B85C14' : n ? '#7C8797' : '#C5CDD9'; g.fillRect(a, H - 13, Math.max(1, b - a - 1), 11); });
+  g.fillStyle = '#566174'; g.fillText('用詞', 2, H - 7);
+  R.forEach(function(r, i){ var y = i * rh, ix = A.K.indexOf(r[0]); g.fillStyle = '#566174'; g.fillText(r[1], 2, y + rh / 2); g.strokeStyle = '#DCE2EA'; g.lineWidth = 1; g.beginPath(); g.moveTo(lx, y + rh - .5); g.lineTo(W, y + rh - .5); g.stroke();
+    g.strokeStyle = '#24324A'; g.lineWidth = 1.7; g.beginPath(); var pen = false; for(var b = Math.floor(t0 * A.HZ); b <= t1 * A.HZ; b++){ var v = S.av[b], l = v ? A.lev(bs, r[0], v[ix]) : null; if(l === null){ pen = false; continue; } var px = X(b / A.HZ), py = y + rh - 2 - l * (rh - 5); if(px < lx) continue; if(pen) g.lineTo(px, py); else g.moveTo(px, py); pen = true; } g.stroke(); });
+  g.strokeStyle = '#B3372B'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(V.t), 0); g.lineTo(X(V.t), H); g.stroke();
+}
+function drawAv(){
+  if(!$('avFace')) return; var bs = avBase(), o = A.at(S.av, V.t), cur = mine().filter(function(x){ return x.t <= V.t && V.t <= x.e + .3; })[0], s;
+  ['vol', 'f0', 'jaw', 'smile', 'down', 'frown', 'brow'].forEach(function(k){ $('a-' + k).style.width = (A.lev(bs, k, o[k]) || 0) * 100 + '%'; }); $('a-swing').style.width = (o.swing || 0) * 100 + '%';
+  drawFace(o, bs); drawLanes(bs);
+  var pct = bs.tot ? Math.round(bs.got / bs.tot * 100) : 0, n = $('avNote');
+  n.textContent = S.src === 'sample' ? '範例的數值是模擬的' : A.active() ? '收集中，已完成 ' + pct + '%' + (AV.audio ? '' : '（沒有聲音）') + (AV.n ? '' : '，畫面中沒有臉') : hasAv() ? '已收集 ' + pct + '%' : '';
+  if(AV.err) s = AV.err; else if(!hasAv() && !A.active()) s = '尚未收集。按「開始收集」後播放影片，就會同步記錄語調、嘴型和臉部動作。'; else if(A.active() && !hasAv()) s = '已就緒，請播放影片。'; else if(!o.any) s = '這個時間點沒有資料。'; else {
+    var h = cur ? A.hot(bs, o) : [], e = cur ? S.an[cur.id].emo : null, sy = A.sync(S.av, V.t);
+    s = !cur ? S.target + '目前沒有發言。' : (h.length ? '同時出現：' + h.map(function(k){ return A.HIGH[k]; }).join('＋') : '語調和表情接近平常') + (e.k !== E.CALM ? '，用詞表達' + e.k : '，用詞平穩') + '。';
+    if(sy !== null) s += '　近 10 秒嘴型與音量：' + (sy >= .4 ? '同步' : sy >= .2 ? '部分同步' : '對不上，畫面中的臉可能不是說話的人');
+  }
+  if($('avRel').textContent !== s) $('avRel').textContent = s; $('avRel').classList.toggle('bad', !!AV.err);
+}
+function avFrame(r){
+  AV.n = r.n; if(r.lm){ AV.lm = r.lm; AV.lt = performance.now(); AV.ar = r.ar; }
+  var now = Date.now(); if(PL.yt && PL.yt.getPlayerState && PL.yt.getPlayerState() === 1 && PL.lc && now - PL.lc < 700){
+    var b = Math.round((PL.lt + (now - PL.lc) / 1000) * A.HZ), f = r.face || {}, v = [r.vol, r.f0, f.jaw, f.smile, f.down, f.frown, f.brow];
+    if(AV.b !== b){ AV.b = b; AV.acc = A.K.map(function(){ return [0, 0]; }); }
+    v.forEach(function(x, i){ if(x !== null && x !== undefined){ AV.acc[i][0] += x; AV.acc[i][1]++; } });
+    S.av[b] = AV.acc.map(function(a){ return a[1] ? Math.round(a[0] / a[1]) : null; }); S.avVid = S.vid;
+    if(now - AV.sv > 8000){ AV.sv = now; AV.dirty = true; save(); }
+  }
+  drawAv();
+}
+async function avStart(){
+  closeModal(); AV.err = ''; var el = $('screen'); if(!el) return; if(S.avVid !== S.vid){ S.av = {}; S.avVid = S.vid; }
+  try{ var r = await A.start(el, {pick:function(){ return AV.pick; }, onFrame:avFrame, onEnd:function(){ AV.dirty = true; save(); buildAv(); }}); AV.audio = !r || r.audio; if(r && !r.audio) toast('沒有分享聲音，語調不會有資料'); if(PL.yt && PL.yt.playVideo) PL.yt.playVideo(); }
+  catch(e){ AV.err = e.message; } buildAv();
 }
 
 /* ---------- 播放器：YouTube；不能嵌入時改用計時播放 ---------- */
@@ -276,7 +347,7 @@ function drawClock(){
 function seekTo(t){ if(V.tab !== 'live') goTab('live'); V.t = t + .06; if(PL.yt && PL.yt.seekTo){ PL.yt.seekTo(t, true); PL.yt.playVideo(); } drawSheet(); drawClock(); }
 setInterval(function(){
   var n = Date.now(), d = (n - PL.last) / 1000; PL.last = n;
-  if(PL.mode === 'yt' && PL.yt && PL.yt.getCurrentTime){ var st = PL.yt.getPlayerState(); if(st === 1 || st === 2){ var t = PL.yt.getCurrentTime() || 0; if(Math.abs(t - V.t) > .04) onTime(t); } }
+  if(PL.mode === 'yt' && PL.yt && PL.yt.getCurrentTime){ var st = PL.yt.getPlayerState(); if(st === 1 || st === 2){ var t = PL.yt.getCurrentTime() || 0; if(t !== PL.lt){ PL.lc = t > PL.lt && t - PL.lt < 1.5 ? n : 0; PL.lt = t; } if(Math.abs(t - V.t) > .04) onTime(t); } }
   else if(PL.mode === 'clock' && PL.on){ var end = S.segs.length ? S.segs[S.segs.length - 1].e : 0; V.t = Math.min(end, V.t + Math.min(d, 1)); if(V.t >= end) PL.on = false; onTime(V.t); }
 }, 200);
 
@@ -305,6 +376,7 @@ function reportBody(){
   var pk = f.me.filter(function(x){ return S.an[x.id].emo.k !== E.CALM; });
   h += '<h2>情緒表達的變化</h2><p>' + (pk.length ? E.KINDS.filter(function(k){ return st.emo[k]; }).map(function(k){ return k + ' ' + st.emo[k] + ' 句'; }).join('、') + '，其餘 ' + st.emo[E.CALM] + ' 句用詞平穩。' : '沒有找到明顯的情緒用詞。') + (st.pn ? '平均語氣強度 ' + r1(st.power / st.pn) + '（0 平淡～3 強烈，AI 依聲音判讀）。' : '語氣強度沒有資料，需由 AI 讀取影片。') + '</p>' + stripSVG(60) + '<p class="s">橫軸是影片時間，往上偏正向、往下偏負向。這是說出口的情緒，不代表內心感受，也和真假無關。</p>' +
     (pk.length ? '<ul>' + pk.slice().sort(function(a, b){ return S.an[b.id].emo.n - S.an[a.id].emo.n || a.t - b.t; }).slice(0, 6).map(function(x){ var e = S.an[x.id].emo; return '<li><b>' + e.k + '</b> ' + q(x.id) + '<span class="s">：「' + esc(e.quote) + '」' + esc(e.why) + '</span></li>'; }).join('') + '</ul>' : '');
+  h += avReport(f.me);
   if(sm){
     h += '<h2>前後對不上的說法</h2>' + (sm.inconsistent.length ? '<ol>' + sm.inconsistent.map(function(x){ return '<li>' + q(x.a) + '<br>' + q(x.b) + '<br><b>對不上的地方：</b>' + esc(x.why) + (x.maybe ? '<br><b>可能的合理解釋：</b>' + esc(x.maybe) : '') + '</li>'; }).join('') + '</ol>' : '<p>沒有找到明顯對不上的說法。</p>');
     if(sm.verify.length) h += '<h2>優先查證</h2><ol>' + sm.verify.map(function(x){ return '<li>' + q(x.id) + '<br><b>怎麼查：</b>' + esc(x.how) + '</li>'; }).join('') + '</ol>';
@@ -314,6 +386,20 @@ function reportBody(){
     return '<tr><td class="n">' + tl(x) + '</td><td>' + esc(x.text) + '</td><td style="white-space:nowrap">' + a.type + '</td><td>' + (a.tags.map(function(t){ var c = E.CODES[t.code], l = E.LENS[c.l]; return '<div><span class="g ' + l.color + '">' + l.name + '・' + c.name + '</span>「' + esc(t.quote) + '」<span class="s">' + esc(t.why) + '</span></div>'; }).join('') + (a.emo.k !== E.CALM ? '<div><span class="g em">情緒・' + a.emo.k + '</span>「' + esc(a.emo.quote) + '」</div>' : '') || '<span class="s">沒有標記</span>') + (a.check ? '<div><b>查證：</b>' + esc(a.check) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
   h += '<h2>學理依據</h2>' + refsHTML() + '<h2>限制</h2><ul>' + E.LIMITS.map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul><p class="s">由「口語陳述心理分析」產出・工具創作者 Mark Tsai（蔡豐全）</p>';
   return h;
+}
+function avData(me){ var bs = A.base(S.av, me); return {bs:bs, rel:A.relate(S.av, me, segV, segN), pct:bs.tot ? Math.round(bs.got / bs.tot * 100) : 0, fp:bs.got ? Math.round(bs.face / bs.got * 100) : 0}; }
+function avReport(me){
+  var h = '<h2>語調、嘴巴與臉部的關聯</h2>'; if(!hasAv()) return h + '<p>還沒有收集資料。請在「即時分析」按「開始收集」。</p>';
+  var d = avData(me), bs = d.bs, end = S.segs[S.segs.length - 1].e, N = 240, sy = d.rel[0];
+  h += '<p>' + (S.src === 'sample' ? '<b>範例的數值是模擬的。</b>' : '') + '已收集此人發言時間的 ' + d.pct + '%，其中 ' + d.fp + '% 偵測到臉。' + (sy.ok && sy.r < .2 ? '<b>嘴型和聲音對不上，畫面中的臉可能不是說話的人，以下臉部資料請勿採用。</b>' : '') + '</p>';
+  h += '<svg viewBox="0 0 1000 200" width="100%" role="img" aria-label="語調、嘴巴、臉部與用詞情緒的時間對照">' + [['vol', '音量'], ['f0', '音高'], ['jaw', '張嘴'], ['smile', '微笑'], ['frown', '皺眉']].map(function(r, i){
+    var ix = A.K.indexOf(r[0]), y = i * 34 + 32, p = '', pen = false; for(var k = 0; k < N; k++){ var s = 0, n = 0, a = Math.floor(k * end * A.HZ / N), z = Math.max(a + 1, Math.floor((k + 1) * end * A.HZ / N)); for(; a < z; a++) if(S.av[a] && S.av[a][ix] !== null){ s += S.av[a][ix]; n++; } var l = n ? A.lev(bs, r[0], s / n) : null; if(l === null){ pen = false; continue; } p += (pen ? 'L' : 'M') + (70 + k / N * 930).toFixed(1) + ' ' + (y - l * 26).toFixed(1); pen = true; }
+    return '<text x="0" y="' + (y - 8) + '" font-size="17" fill="#566174">' + r[1] + '</text><line x1="70" x2="1000" y1="' + (y + 1) + '" y2="' + (y + 1) + '" stroke="#DCE2EA"/><path d="' + p + '" fill="none" stroke="#24324A" stroke-width="1.8"/>'; }).join('') + '<text x="0" y="192" font-size="17" fill="#566174">用詞</text>' +
+    me.map(function(x){ var v = segV(x); return '<rect x="' + (70 + x.t / end * 930).toFixed(1) + '" y="178" width="' + Math.max(2, (x.e - x.t) / end * 930 - 1).toFixed(1) + '" height="15" fill="' + (v > 0 ? '#6A4BB0' : v < 0 ? '#B85C14' : segN(x) ? '#7C8797' : '#C5CDD9') + '"/>'; }).join('') + '</svg><p class="s">橫軸是影片時間。曲線高低是和這個人自己的平常狀態相比。最下排：紫色是用詞偏正向，橘色是偏負向，灰色是平穩。</p>';
+  h += '<div class="tw"><table><thead><tr><th>比較項目</th><th>關聯</th><th>怎麼看</th></tr></thead><tbody>' + d.rel.map(function(x){ return '<tr><td>' + x.a + ' ↔ ' + x.b + '</td><td style="white-space:nowrap">' + (x.ok ? x.word + '<br><span class="s">r = ' + x.r.toFixed(2) + '，' + x.n + (x.sent ? ' 句' : ' 筆') + '</span>' : '<span class="s">' + x.why + '</span>') + '</td><td>' + x.tip + '</td></tr>'; }).join('') + '</tbody></table></div><p class="s">r 是相關係數，從 −1 到 1，越接近 0 越沒有關聯。相關只代表常一起變化，不代表誰造成誰，也不能推論內心感受或真假。</p>';
+  var ls = me.map(function(x){ return {x:x, d:A.describe(S.av, bs, x)}; }).filter(function(o){ return o.d.length >= 2; }).sort(function(a, b){ return b.d.length - a.d.length || a.x.t - b.x.t; }).slice(0, 8);
+  if(ls.length) h += '<p><b>多個動作同時變明顯的句子</b></p><ul>' + ls.map(function(o){ var e = S.an[o.x.id].emo; return '<li>' + q(o.x.id) + '<br><span class="s">' + o.d.join('、') + (e.k !== E.CALM ? '；用詞表達' + e.k : '') + '</span></li>'; }).join('') + '</ul>';
+  return h + '<p class="s">皺眉、微笑等動作有很多種原因。例如嘴角上揚' + A.READ.smile + '；皺眉' + A.READ.frown + '。</p>';
 }
 function refsHTML(){ return '<ul>' + E.REFS.map(function(r){ return '<li><b>' + (r.k === 'ALL' ? '人的判斷力' : r.k === 'EM' ? '情緒表達' : E.LENS[r.k].name) + '：</b>' + (r.u ? '<a href="' + r.u + '" target="_blank" rel="noopener">' + esc(r.t) + '</a>' : esc(r.t)) + '<br><span class="s small">' + esc(r.n) + '</span></li>'; }).join('') + '</ul>'; }
 function reportHTML(){
@@ -329,6 +415,7 @@ function mdReport(){
   L.push('## 四個面向的標記數', '| 面向 | 合計 |', '|---|---|'); Object.keys(E.LENS).forEach(function(k){ L.push('| ' + E.LENS[k].name + ' | ' + st.lens[k] + ' |'); }); L.push('');
   if(st.enough) L.push('每 100 字 ' + r1(st.density) + ' 個情境細節；可查證比例 ' + (st.verify == null ? '—' : Math.round(st.verify) + '%') + '。', '');
   L.push('## 情緒表達', E.KINDS.filter(function(k){ return st.emo[k]; }).map(function(k){ return k + ' ' + st.emo[k] + ' 句'; }).concat('平穩 ' + st.emo[E.CALM] + ' 句').join('、') + '。這是說出口的情緒，不代表內心感受。', '');
+  if(hasAv()){ var ad = avData(f.me); L.push('## 語調、嘴巴與臉部的關聯', (S.src === 'sample' ? '（範例的數值是模擬的）' : '') + '已收集 ' + ad.pct + '%，其中 ' + ad.fp + '% 偵測到臉。', '', '| 比較項目 | 關聯 | r |', '|---|---|---|'); ad.rel.forEach(function(x){ L.push('| ' + x.a + ' ↔ ' + x.b + ' | ' + (x.ok ? x.word + ' | ' + x.r.toFixed(2) : x.why + ' | —') + ' |'); }); L.push('', '相關只代表常一起變化，不能推論內心感受或真假。', ''); }
   if(sm){ L.push('## 前後對不上的說法'); if(!sm.inconsistent.length) L.push('沒有找到明顯對不上的說法。'); sm.inconsistent.forEach(function(x, i){ L.push((i + 1) + '. ' + Q(x.a) + ' ↔ ' + Q(x.b) + '：' + x.why + (x.maybe ? '（可能的合理解釋：' + x.maybe + '）' : '')); }); L.push('', '## 優先查證'); sm.verify.forEach(function(x){ L.push('- ' + Q(x.id) + '：' + x.how); }); L.push('', '## 可以追問的問題'); sm.ask.forEach(function(x){ L.push('- ' + x); }); L.push(''); }
   L.push('## 逐句標記', '| 時間 | 原句 | 類型 | 標記 |', '|---|---|---|---|'); f.me.forEach(function(x){ var a = S.an[x.id]; L.push('| ' + T(x) + ' | ' + mdCell(x.text) + ' | ' + a.type + ' | ' + mdCell(a.tags.map(function(t){ return E.CODES[t.code].name + '「' + t.quote + '」'; }).join('、')) + ' |'); });
   L.push('', '## 學理依據'); E.REFS.forEach(function(r){ L.push('- ' + r.t + (r.u ? ' ' + r.u : '') + '（' + r.n + '）'); }); L.push('', '## 限制'); E.LIMITS.forEach(function(x){ L.push('- ' + x); }); return L.join('\n') + '\n';
@@ -336,9 +423,9 @@ function mdReport(){
 
 /* ---------- 說明 ---------- */
 function aboutHTML(){
-  return '<div class="card"><h3>這個工具看什麼</h3><p>它分析「說了什麼、怎麼說」，不看表情動作，也不會說誰在說謊。研究顯示，一般人判斷真假的平均答對率只有 54%，表情和動作也沒有可靠的說謊訊號。</p>' +
+  return '<div class="card"><h3>這個工具看什麼</h3><p>它分析「說了什麼、怎麼說」，也能量測語調、嘴型和臉部動作，但不會說誰在說謊。研究顯示，一般人判斷真假的平均答對率只有 54%，表情和動作也沒有可靠的說謊訊號。</p>' +
     Object.keys(E.LENS).map(function(k){ var l = E.LENS[k]; return '<p><span class="tag c-' + l.color + '" style="padding:.1rem .45rem">' + l.name + '</span> ' + l.plain + '<br><span class="small">標記：' + Object.keys(E.CODES).filter(function(c){ return E.CODES[c].l === k; }).map(function(c){ return E.CODES[c].name; }).join('、') + '</span></p>'; }).join('') +
-    '<p><span class="tag c-em" style="padding:.1rem .45rem">情緒表達</span> 即時指標用「正負向」和「語氣強度」兩個維度，加上愉快、緊張、生氣、難過、驚訝五類用詞。只看說出口的話和聲音強度，不看表情，也不推測內心。<br><span class="small">指標反映鎖定人物最近說的話，每過 8 秒影響減半，30 秒後歸零。這個速度是本工具自訂的。</span></p></div><div class="card"><h3>參考文獻</h3>' + refsHTML() + '<p class="small">效果量是研究裡兩組差異的大小，約 0.2 算小、0.5 算中等、0.8 以上算大。</p></div><div class="card"><h3>限制</h3><ul>' + E.LIMITS.map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul><p><a href="manual.html">看完整操作手冊</a></p></div>';
+    '<p><span class="tag c-em" style="padding:.1rem .45rem">情緒表達</span> 即時指標用「正負向」和「語氣強度」兩個維度，加上愉快、緊張、生氣、難過、驚訝五類用詞。只看說出口的話和聲音強度，不推測內心。<br><span class="small">指標反映鎖定人物最近說的話，每過 8 秒影響減半，30 秒後歸零。這個速度是本工具自訂的。</span></p><p><span class="tag c-av" style="padding:.1rem .45rem">語調、嘴巴與臉部</span> 由瀏覽器直接量測音量、音高、張嘴、嘴角、皺眉和挑眉，再比較它們是否一起變化。橫條是和這個人自己的平常狀態相比。<br><span class="small">只描述動作，不判定情緒，因為同一個動作可能有很多原因。</span></p></div><div class="card"><h3>參考文獻</h3>' + refsHTML() + '<p class="small">效果量是研究裡兩組差異的大小，約 0.2 算小、0.5 算中等、0.8 以上算大。</p></div><div class="card"><h3>限制</h3><ul>' + E.LIMITS.map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul><p><a href="manual.html">看完整操作手冊</a></p></div>';
 }
 
 /* ---------- 共用 ---------- */
@@ -358,6 +445,7 @@ var WARN_HTML = '<h2>⚠ 使用警語</h2><ul>' +
   '<li>逐字稿、人物分辨和 AI 標記都可能出錯，引用前請點時間回影片核對。</li>' +
   '<li>請分析公開影片，或已取得當事人同意的內容，並留意著作權、肖像與個資規定。本工具不是法律或心理專業意見。</li>' +
   '<li>逐字稿和標記只存在這台裝置的瀏覽器。使用 AI 時，影片網址或逐字稿會直接傳給你選的 AI 服務，可能產生費用。</li>' +
+  '<li>臉部與語調功能只量測動作大小，不能判定真實情緒，也不會辨識身分。影像和聲音只在這台電腦處理，不上傳、不保存；偵測元件由 jsDelivr 和 Google 的網站下載。</li>' +
   '<li>範例的人物、公司與數字都是虛構的。本工具為非官方工具，與 YouTube、Google Gemini、OpenAI、Anthropic 等無隸屬或合作關係，名稱為其所有者的商標。</li></ul>';
 function showWarn(){ openModal(WARN_HTML + '<div class="vstack"><button class="btn" data-act="close">我知道了</button></div>'); }
 function sec(id, title, val, body){ return '<details class="set-sec" data-sec="' + id + '"><summary><span class="sst">' + title + '</span><span class="ssv">' + esc(val) + '</span></summary><div class="set-body">' + body + '</div></details>'; }
@@ -392,6 +480,7 @@ function render(){
 }
 function renderLive(){ if(V.tab !== 'live') return; drawPick(); drawSheet(); }
 function fill(){
+  if(A.active()){ A.stop(); AV.dirty = true; save(); }
   if(V.tab !== 'live'){ PL.tok = null; PL.mode = ''; PL.yt = null; PL.on = false; $('panel-live').innerHTML = ''; }
   var p = $('panel-' + V.tab); p.innerHTML = {source:sourceHTML, live:liveHTML, report:reportHTML, about:aboutHTML}[V.tab]();
   if(V.tab === 'live' && S.segs.length){ drawPick(); drawSheet(); mountPlayer(); }
@@ -418,6 +507,10 @@ var ACT = {
     try{ var j = TOOL_AI.parseJson(t); if(!j.overview && !j.inconsistent && !j.verify) throw 0; S.sum = E.cleanSummary(j, mine()); save(); closeModal(); say('已套用前後比對結果，請看報告。'); }catch(e){ m.textContent = '看不懂這段回覆，請貼上完整的 JSON（大括號開頭的內容）。'; } },
   rename:function(){ openModal('<h2>改名或合併人物</h2><p class="small">把兩個人改成同一個名字，就會合併。</p>' + speakers().map(function(x){ return '<label class="fld">' + esc(x.k) + '（' + x.n + ' 句）<input data-ren="' + esc(x.k) + '" value="' + esc(x.k) + '" maxlength="30"></label>'; }).join('') + '<div class="vstack"><button class="btn" data-act="renGo">儲存</button><button class="btn alt" data-act="close">取消</button></div>'); },
   renGo:function(){ if(V.busy){ toast('分析進行中，請稍候'); return; } var m = {}, n = speakers().length; document.querySelectorAll('[data-ren]').forEach(function(i){ m[i.dataset.ren] = i.value.trim() || i.dataset.ren; }); var sp = {}; S.segs.forEach(function(x){ x.spk = m[x.spk]; }); Object.keys(S.spk).forEach(function(k){ var t = m[k] || k; if(!sp[t]) sp[t] = S.spk[k]; }); S.spk = sp; S.target = m[S.target]; if(speakers().length !== n) S.sum = null; save(); closeModal(); renderLive(); },
+  avAsk:function(){
+    if(!S.vid){ toast('需要先有 YouTube 影片'); return; } if(PL.mode !== 'yt'){ toast('影片要能在這裡播放才能收集'); return; }
+    openModal('<h2>收集語調、嘴巴與臉部動作</h2>' + (A.can() ? '<ol><li>按下「開始」後，瀏覽器會問要不要分享，請選<b>這個分頁</b>。</li><li>勾選<b>一併分享分頁音訊</b>，沒勾就沒有語調資料。</li><li>影片會開始播放，請讓它播到你要分析的地方，中途不要捲到看不見影片。</li></ol><p class="small">影像和聲音只在你的電腦裡即時換算成數字，不會上傳，也不會存下畫面或錄音。第一次要下載約 14 MB 的偵測元件。</p><p class="small">它量的是看得到、聽得到的動作，不能判定內心感受。</p><div class="vstack"><button class="btn" data-act="avGo">開始</button><button class="btn alt" data-act="close">取消</button></div>' : '<p>這個功能需要<b>電腦版 Chrome 或 Edge</b>，手機和其他瀏覽器還不支援。</p><p class="small">可以在電腦收集後下載備份檔，再到手機還原來看。</p><div class="vstack"><button class="btn" data-act="close">知道了</button></div>')); },
+  avGo:function(){ avStart(); }, avStop:function(){ A.stop(); AV.lm = null; AV.dirty = true; save(); buildAv(); },
   toggle:function(){ var end = S.segs[S.segs.length - 1].e; if(!PL.on && V.t >= end - .1){ V.t = 0; drawSheet(); } PL.on = !PL.on; PL.last = Date.now(); drawClock(); },
   dlHtml:function(){ var t = fileName(); download(t + '.html', '<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(t) + '</title><style>body{margin:0 auto;max-width:60rem;padding:1.5rem 1.2rem;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif}' + $('repCss').textContent + '</style></head><body class="rep">' + reportBody() + '</body></html>', 'text/html'); },
   pdf:function(){
@@ -442,7 +535,8 @@ document.addEventListener('click', function(ev){
 });
 document.addEventListener('change', function(ev){
   var t = ev.target;
-  if(t.id === 'optAll'){ V.all = t.checked; lsSet('all', V.all ? '1' : '0'); drawSheet(); } else if(t.id === 'optOnly'){ V.only = t.checked; lsSet('only', V.only ? '1' : '0'); drawSheet(); }
+  if(t.id === 'avPick') AV.pick = t.value;
+  else if(t.id === 'optAll'){ V.all = t.checked; lsSet('all', V.all ? '1' : '0'); drawSheet(); } else if(t.id === 'optOnly'){ V.only = t.checked; lsSet('only', V.only ? '1' : '0'); drawSheet(); }
   else if(t.dataset.reassign){ var x = seg(t.dataset.reassign), v = t.value; if(V.busy){ t.value = x.spk; toast('分析進行中，請稍候'); return; } if(v === '+'){ v = (window.prompt('新人物的名稱') || '').trim().slice(0, 30); if(!v){ t.value = x.spk; return; } } x.spk = v; S.edits++; S.sum = null; save(); renderLive(); }
 });
 document.addEventListener('input', function(ev){ if(ev.target.id === 'seek'){ V.t = +ev.target.value; drawSheet(); drawClock(); } });

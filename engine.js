@@ -48,7 +48,8 @@ var REFS = [
   {k:'ALL', t:'Bond & DePaulo (2006). Accuracy of Deception Judgments. Personality and Social Psychology Review, 10(3), 214–234.', u:'https://doi.org/10.1207/s15327957pspr1003_2', n:'一般人判斷真假的平均答對率是 54%。'},
   {k:'EM', t:'Russell (1980). A Circumplex Model of Affect. Journal of Personality and Social Psychology, 39(6), 1161–1178.', u:'https://doi.org/10.1037/h0077714', n:'用「正負向」和「激動程度」兩個維度描述情緒，是即時情緒指標的架構來源。'},
   {k:'EM', t:'Bänziger, Hosoya & Scherer (2015). Path Models of Vocal Emotion Communication. PLOS ONE.', u:'https://pmc.ncbi.nlm.nih.gov/articles/PMC4556609', n:'激動程度是聲音傳達情緒的核心，所以本工具只請 AI 聽語氣強度，不從聲音猜是哪一種情緒。'},
-  {k:'EM', t:'Barrett et al. (2019). Emotional Expressions Reconsidered: Challenges to Inferring Emotion From Human Facial Movements. Psychological Science in the Public Interest, 20(1), 1–68.', u:'https://doi.org/10.1177/1529100619832930', n:'臉部動作不能可靠對應到特定情緒，所以本工具不分析表情。'},
+  {k:'EM', t:'Barrett et al. (2019). Emotional Expressions Reconsidered: Challenges to Inferring Emotion From Human Facial Movements. Psychological Science in the Public Interest, 20(1), 1–68.', u:'https://doi.org/10.1177/1529100619832930', n:'臉部動作不能可靠對應到特定情緒，所以本工具只量動作大小，不判定情緒。'},
+  {k:'EM', t:'Chandrasekaran et al. (2009). The Natural Statistics of Audiovisual Speech. PLOS Computational Biology, 5(7), e1000436.', u:'https://doi.org/10.1371/journal.pcbi.1000436', n:'說話時嘴巴張開的面積和聲音大小有穩定關聯，是「嘴型與音量同步」的依據。'},
   {k:'PS', t:'Cialdini, R. B. Influence: The Psychology of Persuasion.', u:'', n:'互惠、承諾一致、社會認同、喜好、權威、稀缺六項分類的出處。「誇大／絕對」與「恐懼訴求」是本工具另加的分類。'}
 ];
 var LIMITS = [
@@ -56,6 +57,7 @@ var LIMITS = [
   '上列研究比較的是「一群人的平均差異」，不能直接套用到單一個人或單一句話。',
   '引用的統合分析以英語、德語等研究為主，本工具的中文標記尚未經過信效度驗證。',
   '情緒指標是「說出口的情緒」，不是內心的真實感受；講者可能在轉述別人、開玩笑或照稿唸。情緒強弱和說話真假無關。',
+  '臉部與嘴巴動作受拍攝角度、光線、剪輯和個人習慣影響；畫面中的臉也可能不是說話的人。',
   '沒有標記到細節，可能只是題目不需要、準備過講稿，或影片經過剪輯。',
   '逐字稿、人物分辨與 AI 標記都可能出錯，引用前請點回影片核對原句。'
 ];

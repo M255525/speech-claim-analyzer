@@ -1,4 +1,5 @@
-# 端對端測試：AI、YouTube、公告都攔截成假資料，不連外網。
+# 端對端測試：AI、YouTube、公告、分享畫面都用假資料，不連外網。
+# 設 MP_DIR（內含 tasks-vision 0.10.21 的 package/、face_landmarker.task、face.png）時，臉部偵測改跑真正的 MediaPipe。
 import json, os, re, subprocess, sys, time
 from playwright.sync_api import sync_playwright
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); shots = sys.argv[1] if len(sys.argv) > 1 else None
@@ -8,7 +9,7 @@ def ok(c, m):
     global n
     assert c, m
     n += 1
-YT = '''window.YT={Player:function(id,o){var s=this,t=0,st=2;document.getElementById(id).textContent='MOCK';s.getCurrentTime=function(){return t};s.getPlayerState=function(){return st};s.seekTo=function(x){t=x};s.playVideo=function(){st=1};s.pauseVideo=function(){st=2};window._yt=s;setTimeout(o.events.onReady,10)}};setTimeout(onYouTubeIframeAPIReady,10)'''
+YT = '''window.YT={Player:function(id,o){var s=this,t=0,st=2;document.getElementById(id).textContent='MOCK';s.getCurrentTime=function(){return window._run&&st===1?(Math.floor((t+(Date.now()-window._run)/1000)*4)/4):t};s.getPlayerState=function(){return st};s.seekTo=function(x){t=x};s.playVideo=function(){st=1};s.pauseVideo=function(){st=2};window._yt=s;setTimeout(o.events.onReady,10)}};setTimeout(onYouTubeIframeAPIReady,10)'''
 def ai(r):
     b = json.loads(r.request.post_data); calls.append((r.request.url, b, r.request.headers)); parts = b['contents'][0]['parts']; p = parts[-1]['text']
     if 'fileData' in parts[0]:
@@ -20,8 +21,15 @@ def ai(r):
         o = {'items': [{'id': i, 'type': '事實', 'tags': [{'code': 'VA_YES', 'quote': t[2:6], 'why': '有數字'}, {'code': 'VA_YES', 'quote': '捏造的引文', 'why': 'x'}], 'check': '查官網'} for i, t in ids]}
     else: o = {'overview': '發言簡短。', 'inconsistent': [{'a': 's2', 'b': 's3', 'why': '店數不同', 'maybe': '時間點不同'}], 'verify': [{'id': 's2', 'how': '查官網門市'}], 'ask': ['差別是什麼？', '他為什麼說謊？']}
     r.fulfill(status=200, headers={'access-control-allow-origin': '*'}, json={'candidates': [{'content': {'parts': [{'text': json.dumps(o, ensure_ascii=False)}]}}]})
+MP = os.environ.get('MP_DIR')
+FAKE = '''const c=[{start:0,end:1}];export const FilesetResolver={forVisionTasks:async()=>({})};export class FaceLandmarker{static async createFromOptions(){return new FaceLandmarker()}detectForVideo(){const w=Math.abs(Math.sin(Date.now()/300));return{faceLandmarks:[[{x:.2,y:.2},{x:.6,y:.8}]],faceBlendshapes:[{categories:[{categoryName:'jawOpen',score:w*.5},{categoryName:'mouthSmileLeft',score:.6},{categoryName:'mouthSmileRight',score:.6}]}]}}}
+for(const k of ['LIPS','FACE_OVAL','LEFT_EYE','RIGHT_EYE','LEFT_EYEBROW','RIGHT_EYEBROW'])FaceLandmarker['FACE_LANDMARKS_'+k]=c;'''
+SHARE = '''navigator.mediaDevices.getDisplayMedia=async function(o){window._gdm=o;const c=document.createElement('canvas');c.width=640;c.height=360;const g=c.getContext('2d'),im=new Image();im.src='/__face.png';await im.decode().catch(()=>{});setInterval(()=>{g.fillStyle='#345';g.fillRect(0,0,640,360);if(im.naturalWidth)g.drawImage(im,120,0,400,360)},50);const s=c.captureStream(15);s.getVideoTracks()[0].cropTo=async()=>{if(window._bad)throw new Error('x')};const a=new AudioContext(),q=a.createOscillator(),n=a.createGain(),d=a.createMediaStreamDestination();q.type='sawtooth';q.frequency.value=150;q.connect(n);n.connect(d);q.start();setInterval(()=>{n.gain.value=.02+.3*Math.abs(Math.sin(Date.now()/300))},30);s.addTrack(d.stream.getAudioTracks()[0]);window._st=s;return s};window.CropTarget={fromElement:async()=>({})};0'''
 def route(r):
     u = r.request.url
+    if '__face.png' in u: return r.fulfill(path=MP + '/face.png') if MP else r.abort()
+    if 'cdn.jsdelivr.net' in u: H = {'access-control-allow-origin': '*'}; f = u.split('@0.10.21/')[1]; return r.fulfill(path=f'{MP}/package/{f}', headers={**H, 'content-type': 'application/wasm' if f.endswith('.wasm') else 'text/javascript'}) if MP else r.fulfill(content_type='text/javascript', headers=H, body=FAKE)
+    if 'face_landmarker.task' in u: return r.fulfill(path=MP + '/face_landmarker.task', headers={'access-control-allow-origin': '*'})
     if u.startswith('http://localhost:8951') or u.startswith('blob:') or u.startswith('data:'): return r.continue_()
     if r.request.method == 'OPTIONS': return r.fulfill(status=204, headers={'access-control-allow-origin': '*', 'access-control-allow-headers': '*'})
     if 'generativelanguage' in u: return ai(r)
@@ -37,12 +45,12 @@ try:
         ok(float(g.evaluate("parseFloat(marqueeTrack.style.animationDuration)")) >= 10, '跑馬燈速度'); shot('1source')
         # 範例
         g.click('text=載入範例'); ok(g.locator('.ln').count() == 0 and '按播放後' in g.inner_text('#sheet'), '播放前不顯示'); g.click('#tg'); g.wait_for_timeout(1800); k = g.locator('.ln').count(); ok(0 < k < 4, f'逐句出現 {k}')
-        g.evaluate("document.getElementById('seek').value=62;document.getElementById('seek').dispatchEvent(new Event('input',{bubbles:true}))"); g.wait_for_timeout(700); shot('2live'); ok(g.locator('.lr').count() == 11 and '林經理' in g.inner_text('#lbNow'), 'live bar'); ok(g.locator('.lr.na').count() == 1, '無聲音資料'); ok(g.locator('.ln').count() >= 11, '拖曳後同步'); ok(g.locator('.ln.now').count() == 1, '目前句')
+        g.evaluate("document.getElementById('seek').value=62;document.getElementById('seek').dispatchEvent(new Event('input',{bubbles:true}))"); g.wait_for_timeout(700); shot('2live'); ok(g.locator('#lb .lr').count() == 11 and g.locator('#av .lr').count() == 8 and '林經理' in g.inner_text('#lbNow'), 'live bar'); ok(g.locator('.lr.na').count() == 1, '無聲音資料'); ok('模擬' in g.inner_text('#avNote') and '同步' in g.inner_text('#avRel'), '範例的嘴型同步'); ok(g.locator('.ln').count() >= 11, '拖曳後同步'); ok(g.locator('.ln.now').count() == 1, '目前句')
         W = lambda i: g.evaluate(f"parseFloat(document.getElementById('{i}').style.width)")
         g.click('#tg'); g.evaluate("document.getElementById('seek').value=16;document.getElementById('seek').dispatchEvent(new Event('input',{bubbles:true}))"); ok(W('b-e0') > 30 and W('b-detail') > 50, '愉快與細節上升'); g.evaluate("document.getElementById('seek').value=98;document.getElementById('seek').dispatchEvent(new Event('input',{bubbles:true}))"); ok(W('b-e1') > 30 and g.evaluate("document.getElementById('b-v').className") == 'neg', '緊張上升、偏負向'); g.wait_for_timeout(450); shot('2live2')
         g.locator('#strip').click(position={'x': 5, 'y': 5}); ok(g.evaluate('_tool.V.t') < 10, '走勢圖跳轉')
         g.check('#optAll'); ok(g.locator('.ln').count() == 21, '全部句子'); ok(g.locator('.ln:not(.other)').count() == 15, '鎖定人物'); t0 = g.locator('.tag').count(); g.locator('.tag button').first.click(); ok(g.locator('.tag').count() == t0 - 1, '移除標記')
-        g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok(all(x in r for x in ['不判斷真假', '前後對不上的說法', '12 家', '學理依據', '情緒表達的變化', '人工修正 1 處', '限制']), '報告內容'); ok('說謊機率' not in r, '不給分數'); shots and g.locator('.rep').screenshot(path=f'{shots}/3report.png')
+        g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok(all(x in r for x in ['不判斷真假', '前後對不上的說法', '12 家', '學理依據', '情緒表達的變化', '語調、嘴巴與臉部的關聯', '嘴巴張開 ↔ 音量', '人工修正 1 處', '限制']), '報告內容'); ok('說謊機率' not in r, '不給分數'); shots and g.locator('.rep').screenshot(path=f'{shots}/3report.png')
         g.evaluate("window.print=function(){window._pt=document.title;window.dispatchEvent(new Event('afterprint'))};0"); g.click('nav >> text=2 即時分析'); g.click('.tools >> text=輸出 PDF'); g.wait_for_function('window._pt'); ok('林經理' in g.evaluate('_pt') and g.is_visible('.rep') and g.title() == '口語陳述心理分析', '輸出 PDF')
         if shots: g.pdf(path=f'{shots}/report.pdf', prefer_css_page_size=True)
         with g.expect_download() as d: g.click('text=下載報告網頁')
@@ -56,7 +64,12 @@ try:
         g.click('#aiBtn'); g.wait_for_function("liveMsg.innerText.includes('AI 分析完成')"); ok('已自動排除' in g.inner_text('#liveMsg'), '假引文排除'); ok(g.locator('.why').count() > 0, 'AI 理由')
         # YouTube 同步
         g.uncheck('#optAll'); g.evaluate('_yt.seekTo(5);_yt.playVideo()'); g.wait_for_timeout(500); ok(g.locator('.ln').count() == 2, '跟著 YouTube 出現'); ok(g.locator('.lr.na').count() == 0 and g.evaluate("parseFloat(document.getElementById('b-p').style.width)") > 90 and '語氣強烈' in g.inner_text('#lbNow'), '語氣強度'); g.locator('.tm').nth(1).click(); ok(abs(g.evaluate('_yt.getCurrentTime()') - 4) < .01, '點時間跳轉')
-        g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok('店數不同' in r and '他為什麼說謊' not in r and '發言量不足' in r, 'AI 報告'); ok(g.locator('.rep a[href*="t=605s"]').count() > 0, '時間連結')
+        # 語調、嘴巴、臉部
+        ok('尚未收集' in g.inner_text('#avRel'), '尚未收集'); g.evaluate(SHARE); g.evaluate('window._bad=true'); g.click('text=開始收集'); ok('不會上傳' in g.inner_text('#modalBox'), '收集說明'); g.click('[data-act=avGo]'); g.wait_for_function("avRel.innerText.includes('這個分頁')"); ok(g.evaluate('SCAV.active()') is False and g.evaluate("_st.getTracks().every(t=>t.readyState=='ended')"), '選錯分頁會停止分享')
+        g.evaluate("window._bad=false;_yt.seekTo(0);_yt.pauseVideo();0"); g.click('text=開始收集'); g.click('[data-act=avGo]'); g.wait_for_selector('[data-act=avStop]', timeout=60000); g.wait_for_timeout(600); ok(len(g.evaluate('Object.keys(_tool.S.av)')) == 0, '暫停或廣告時不記錄')
+        g.evaluate('window._run=Date.now();_yt.playVideo()'); g.wait_for_timeout(9000); shot('4av'); g.click('[data-act=avStop]'); av = g.evaluate('_tool.S.av'); print('bins', len(av), list(av.items())[6:9]); ok(len(av) > 25 and all(x[0] is not None and x[2] is not None for x in list(av.values())[2:-1]), '收集到聲音與臉部'); ok(all(140 < x[1] < 160 for x in av.values() if x[1]), '音高'); ok(g.evaluate("_st.getTracks().every(t=>t.readyState=='ended')") and g.evaluate('_gdm.preferCurrentTab'), '停止分享')
+        ok('avg' and '已收集' in g.inner_text('#avNote'), '收集比例'); g.evaluate('window._run=0;0')
+        g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok('偵測到臉' in r, '關聯報告'); ok('店數不同' in r and '他為什麼說謊' not in r and '發言量不足' in r, 'AI 報告'); ok(g.locator('.rep a[href*="t=605s"]').count() > 0, '時間連結')
         # 改名、換人
         g.click('nav >> text=2 即時分析'); g.click('text=改名或合併人物'); g.fill('[data-ren="講者B"]', '王先生'); g.click('text=儲存'); ok('王先生' in g.inner_text('#pick'), '改名'); g.click('#pick >> text=講者A'); ok(g.evaluate('_tool.S.sum') is None, '換人清除舊結論')
         # 清除內容
