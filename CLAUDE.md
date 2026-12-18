@@ -2,6 +2,8 @@
 
 貼 YouTube 網址 → Gemini 產生分人物的逐字稿 → 鎖定一人 → 跟著播放逐句標記 → 輸出附文獻的報告。
 
+網址：<https://m255525.github.io/speech-claim-analyzer/>（GitHub Actions 部署，推到 `master` 就會更新）
+
 ## 不可違反的原則
 - **不輸出說謊機率、誠實分數、人格或動機判斷。** `engine.js` 的 `RULE_TXT`（提示詞）與 `noVerdict()`（過濾 AI 文字）都要保留。
 - AI 標記的引文必須真的出現在原句，否則 `cleanAi()` 會丟掉。
