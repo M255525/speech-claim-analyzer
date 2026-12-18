@@ -13,7 +13,7 @@ def ai(r):
     b = json.loads(r.request.post_data); calls.append((r.request.url, b, r.request.headers)); parts = b['contents'][0]['parts']; p = parts[-1]['text']
     if 'fileData' in parts[0]:
         off = parts[0].get('videoMetadata', {}).get('startOffset', '0s')
-        if off == '0s': o = {'speakers': [{'id': '講者A', 'desc': '主持人'}, {'id': '講者B', 'desc': '<img src=x onerror=alert(1)>'}], 'segments': [{'t': '0:01', 'e': '0:03', 's': '講者A', 'x': '請問有幾家店？'}, {'t': '0:04', 'e': '0:08', 's': '講者B', 'x': '我們有12家店。<b>x</b>'}]}
+        if off == '0s': o = {'speakers': [{'id': '講者A', 'desc': '主持人'}, {'id': '講者B', 'desc': '<img src=x onerror=alert(1)>'}], 'segments': [{'t': '0:01', 'e': '0:03', 's': '講者A', 'x': '請問有幾家店？'}, {'t': '0:04', 'e': '0:08', 's': '講者B', 'p': 3, 'x': '我們有12家店。<b>x</b>'}]}
         else: o = {'speakers': [], 'segments': [{'t': '0:05', 'e': '0:09', 's': '講者B', 'x': '其實是9家，專家都說很好。'}]}
     elif '要分析的句子' in p:
         ids = re.findall(r'^(s\d+)｜(.*)$', p, re.M)
@@ -37,9 +37,14 @@ try:
         ok(float(g.evaluate("parseFloat(marqueeTrack.style.animationDuration)")) >= 10, '跑馬燈速度'); shot('1source')
         # 範例
         g.click('text=載入範例'); ok(g.locator('.ln').count() == 0 and '按播放後' in g.inner_text('#sheet'), '播放前不顯示'); g.click('#tg'); g.wait_for_timeout(1800); k = g.locator('.ln').count(); ok(0 < k < 4, f'逐句出現 {k}')
-        g.evaluate("document.getElementById('seek').value=62;document.getElementById('seek').dispatchEvent(new Event('input',{bubbles:true}))"); g.wait_for_timeout(700); shot('2live'); ok(g.locator('.ln').count() >= 11, '拖曳後同步'); ok(g.locator('.ln.now').count() == 1, '目前句')
+        g.evaluate("document.getElementById('seek').value=62;document.getElementById('seek').dispatchEvent(new Event('input',{bubbles:true}))"); g.wait_for_timeout(700); shot('2live'); ok(g.locator('.lr').count() == 11 and '林經理' in g.inner_text('#lbNow'), 'live bar'); ok(g.locator('.lr.na').count() == 1, '無聲音資料'); ok(g.locator('.ln').count() >= 11, '拖曳後同步'); ok(g.locator('.ln.now').count() == 1, '目前句')
+        W = lambda i: g.evaluate(f"parseFloat(document.getElementById('{i}').style.width)")
+        g.click('#tg'); g.evaluate("document.getElementById('seek').value=16;document.getElementById('seek').dispatchEvent(new Event('input',{bubbles:true}))"); ok(W('b-e0') > 30 and W('b-detail') > 50, '愉快與細節上升'); g.evaluate("document.getElementById('seek').value=98;document.getElementById('seek').dispatchEvent(new Event('input',{bubbles:true}))"); ok(W('b-e1') > 30 and g.evaluate("document.getElementById('b-v').className") == 'neg', '緊張上升、偏負向'); g.wait_for_timeout(450); shot('2live2')
+        g.locator('#strip').click(position={'x': 5, 'y': 5}); ok(g.evaluate('_tool.V.t') < 10, '走勢圖跳轉')
         g.check('#optAll'); ok(g.locator('.ln').count() == 21, '全部句子'); ok(g.locator('.ln:not(.other)').count() == 15, '鎖定人物'); t0 = g.locator('.tag').count(); g.locator('.tag button').first.click(); ok(g.locator('.tag').count() == t0 - 1, '移除標記')
-        g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok(all(x in r for x in ['不判斷真假', '前後對不上的說法', '12 家', '學理依據', '人工修正 1 處', '限制']), '報告內容'); ok('說謊機率' not in r, '不給分數'); shots and g.locator('.rep').screenshot(path=f'{shots}/3report.png')
+        g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok(all(x in r for x in ['不判斷真假', '前後對不上的說法', '12 家', '學理依據', '情緒表達的變化', '人工修正 1 處', '限制']), '報告內容'); ok('說謊機率' not in r, '不給分數'); shots and g.locator('.rep').screenshot(path=f'{shots}/3report.png')
+        g.evaluate("window.print=function(){window._pt=document.title;window.dispatchEvent(new Event('afterprint'))};0"); g.click('nav >> text=2 即時分析'); g.click('.tools >> text=輸出 PDF'); g.wait_for_function('window._pt'); ok('林經理' in g.evaluate('_pt') and g.is_visible('.rep') and g.title() == '口語陳述心理分析', '輸出 PDF')
+        if shots: g.pdf(path=f'{shots}/report.pdf', prefer_css_page_size=True)
         with g.expect_download() as d: g.click('text=下載報告網頁')
         s = open(d.value.path(), encoding='utf8').read(); ok('逐句標記' in s and '<script' not in s, '報告下載'); ok('| 時間 |' in g.evaluate('_tool.md()'), 'Markdown')
         g.emulate_media(media='print'); ok(not g.is_visible('.tabs') and g.is_visible('.rep') and g.is_visible('#pdfWatermark'), '列印'); g.emulate_media(media='screen')
@@ -50,10 +55,12 @@ try:
         S = g.evaluate('JSON.parse(JSON.stringify(_tool.S))'); ok([x['t'] for x in S['segs']] == [1, 4, 605], f"時間校正 {S['segs']}"); ok(S['target'] == '講者B', '預設人物'); ok(g.locator('#pickNote img').count() == 0 and g.locator('#sheet b').count() == 0, '防止插入網頁碼')
         g.click('#aiBtn'); g.wait_for_function("liveMsg.innerText.includes('AI 分析完成')"); ok('已自動排除' in g.inner_text('#liveMsg'), '假引文排除'); ok(g.locator('.why').count() > 0, 'AI 理由')
         # YouTube 同步
-        g.uncheck('#optAll'); g.evaluate('_yt.seekTo(5);_yt.playVideo()'); g.wait_for_timeout(500); ok(g.locator('.ln').count() == 2, '跟著 YouTube 出現'); g.locator('.tm').nth(1).click(); ok(abs(g.evaluate('_yt.getCurrentTime()') - 4) < .01, '點時間跳轉')
+        g.uncheck('#optAll'); g.evaluate('_yt.seekTo(5);_yt.playVideo()'); g.wait_for_timeout(500); ok(g.locator('.ln').count() == 2, '跟著 YouTube 出現'); ok(g.locator('.lr.na').count() == 0 and g.evaluate("parseFloat(document.getElementById('b-p').style.width)") > 90 and '語氣強烈' in g.inner_text('#lbNow'), '語氣強度'); g.locator('.tm').nth(1).click(); ok(abs(g.evaluate('_yt.getCurrentTime()') - 4) < .01, '點時間跳轉')
         g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok('店數不同' in r and '他為什麼說謊' not in r and '發言量不足' in r, 'AI 報告'); ok(g.locator('.rep a[href*="t=605s"]').count() > 0, '時間連結')
         # 改名、換人
         g.click('nav >> text=2 即時分析'); g.click('text=改名或合併人物'); g.fill('[data-ren="講者B"]', '王先生'); g.click('text=儲存'); ok('王先生' in g.inner_text('#pick'), '改名'); g.click('#pick >> text=講者A'); ok(g.evaluate('_tool.S.sum') is None, '換人清除舊結論')
+        # 清除內容
+        g.click('.tools >> text=清除內容'); g.click('#modalBox >> text=取消'); ok(g.evaluate('_tool.S.segs.length') == 3, '取消清除'); g.click('.tools >> text=清除內容'); g.click('#modalBox >> text=確定清除'); ok(g.evaluate('_tool.S.segs.length') == 0 and g.input_value('#url') == '' and 'TESTKEY' in g.evaluate("localStorage.getItem('sca.ai')"), '清除內容、保留金鑰')
         # 貼上逐字稿
         g.click('nav >> text=1 選影片'); g.fill('#paste', '0:01\n大家好。\n0:05\n今天有20個人。'); g.click('text=使用這份逐字稿'); ok(g.evaluate('_tool.S.segs.length') == 2, '貼上')
         g.click('text=貼回 AI 回覆'); g.fill('#aiBox', '好的：{"items":[{"id":"s2","type":"事實","tags":[{"code":"VA_YES","quote":"20個人","why":"有人數"}],"check":""}]}'); g.click('#modalBox >> text=套用'); ok('已套用 1 句' in g.inner_text('#liveMsg'), '貼回')

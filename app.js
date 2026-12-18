@@ -53,7 +53,7 @@ function setSegs(segs, o){
 /* ---------- 分頁 1：來源 ---------- */
 function sourceHTML(){
   var c = window.TOOL_AI.cfg(), g = c.provider === 'gemini' && c.key;
-  return '<div class="card"><h3>貼上 YouTube 網址</h3><label class="fld">影片網址<input id="url" type="url" inputmode="url" value="' + esc(S.url) + '" placeholder="https://www.youtube.com/watch?v=…"></label></div>' +
+  return '<div class="card"><h3>貼上 YouTube 網址</h3><label class="fld">影片網址<input id="url" type="url" inputmode="url" value="' + esc(S.url) + '" placeholder="https://www.youtube.com/watch?v=…"></label>' + (S.segs.length || S.url ? '<div class="btns"><button class="btn alt danger" data-act="clear">清除內容</button></div>' : '') + '</div>' +
     '<div class="two"><div class="card"><h3>讓 AI 讀影片</h3><p>由 Gemini（Google 的 AI）聽影片，自動分出誰在說話、每句的時間。影片必須是<b>公開</b>的，不公開或私人影片讀不到。</p>' +
       '<div class="rng"><label class="fld">從哪裡開始<input id="r0" value="' + esc(S.range[0]) + '" placeholder="0:00" autocomplete="off"></label><label class="fld">到哪裡結束<input id="r1" value="' + esc(S.range[1]) + '" placeholder="整支影片" autocomplete="off"></label></div>' +
       '<p class="small">超過 10 分鐘的影片，建議填結束時間，工具會每 10 分鐘分段讀取，比較不會漏句。</p>' +
@@ -168,10 +168,10 @@ function applyItems(txt, part){
 function speakers(){ var c = {}; S.segs.forEach(function(x){ c[x.spk] = (c[x.spk] || 0) + 1; }); return Object.keys(c).sort(function(a, b){ return c[b] - c[a]; }).map(function(k){ return {k:k, n:c[k]}; }); }
 function liveHTML(){
   if(!S.segs.length) return '<div class="card empty"><p style="margin:auto">還沒有逐字稿。請先選影片，或載入範例看看。</p><div class="btns" style="justify-content:center"><button class="btn" data-go="source">去選影片</button><button class="btn alt" data-act="sample">載入範例</button></div></div>';
-  return '<div id="liveMsg">' + msgHTML() + '</div><div class="live"><div class="side"><div class="screenwrap"><div class="screen" id="screen"></div><div class="trans" id="trans"></div></div>' +
+  return '<div id="liveMsg">' + msgHTML() + '</div><div class="live"><div class="side"><div class="screenwrap"><div class="screen" id="screen"></div><div class="trans" id="trans"></div><div class="lb" id="lb"></div></div>' +
     '<div><div class="card"><h3>鎖定誰的發言</h3><div class="pick" id="pick"></div><p class="small" id="pickNote"></p></div><div class="tally" id="tally"></div>' +
     '<div class="btns"><button class="btn" data-act="ai" id="aiBtn">AI 深入分析</button><button class="btn alt" data-act="copyAn">複製提示詞</button><button class="btn alt" data-act="pasteAi">貼回 AI 回覆</button></div></div></div>' +
-    '<div><div class="tools"><label><input type="checkbox" id="optAll"' + (V.all ? ' checked' : '') + '>一次顯示全部</label><label><input type="checkbox" id="optOnly"' + (V.only ? ' checked' : '') + '>只看鎖定人物</label><button class="linkbtn" data-go="report">看報告</button></div><div class="sheet" id="sheet" tabindex="0" aria-label="逐句標記"></div></div></div>';
+    '<div><div class="tools"><label><input type="checkbox" id="optAll"' + (V.all ? ' checked' : '') + '>一次顯示全部</label><label><input type="checkbox" id="optOnly"' + (V.only ? ' checked' : '') + '>只看鎖定人物</label><span class="grow"></span><button class="ibtn" data-act="pdf">輸出 PDF</button><button class="ibtn danger" data-act="clear">清除內容</button></div><div class="sheet" id="sheet" tabindex="0" aria-label="逐句標記"></div></div></div>';
 }
 function drawPick(){
   if(!$('pick')) return; var sp = speakers();
@@ -189,7 +189,7 @@ function lineHTML(x){
   if(x.spk !== S.target) return '<div class="ln other" id="ln-' + x.id + '">' + tm + '<div class="bd">' + sel + ' ' + esc(x.text) + '</div></div>';
   var a = S.an[x.id];
   return '<div class="ln" id="ln-' + x.id + '">' + tm + '<div class="bd"><p class="q">' + hl(x, a) + '</p><div class="meta"><span class="ty">' + a.type + '</span>' +
-    a.tags.map(function(t, i){ var c = E.CODES[t.code]; return '<span class="tag c-' + E.LENS[c.l].color + '" title="' + esc(E.LENS[c.l].name + '：「' + t.quote + '」' + t.why) + '">' + c.name + '<button data-rm="' + x.id + '.' + i + '" aria-label="移除標記：' + c.name + '">×</button></span>'; }).join('') + sel + '</div>' +
+    a.tags.map(function(t, i){ var c = E.CODES[t.code]; return '<span class="tag c-' + E.LENS[c.l].color + '" title="' + esc(E.LENS[c.l].name + '：「' + t.quote + '」' + t.why) + '">' + c.name + '<button data-rm="' + x.id + '.' + i + '" aria-label="移除標記：' + c.name + '">×</button></span>'; }).join('') + (a.emo.k !== E.CALM ? '<span class="tag c-em" title="' + esc('情緒用詞：「' + a.emo.quote + '」') + '">情緒：' + a.emo.k + '<button data-rmemo="' + x.id + '" aria-label="移除情緒：' + a.emo.k + '">×</button></span>' : '') + sel + '</div>' +
     (a.src === 'ai' && a.tags.length ? '<p class="why">' + a.tags.map(function(t){ return '「' + esc(t.quote) + '」' + esc(t.why); }).join('；') + '</p>' : '') + (a.check ? '<p class="why"><b>查證方向：</b>' + esc(a.check) + '</p>' : '') + '</div></div>';
 }
 var shown = -1, nowId = '';
@@ -197,11 +197,38 @@ function visible(){ return S.segs.filter(function(x){ return (V.all || V.t > 0 &
 function drawSheet(){
   var b = $('sheet'); if(!b) return; var v = visible(); shown = v.length; nowId = '';
   b.innerHTML = v.length ? v.map(lineHTML).join('') : '<div class="empty">按播放後，說到哪一句，標記就出現到哪一句。<br>想直接看全部，請勾選「一次顯示全部」。</div>';
-  mark(true); drawTally();
+  mark(true); drawTally(); if($('b-v')){ redrawStrip(); drawBars(); } else buildBars();
 }
 function drawTally(){
   if(!$('tally')) return; var me = mine().filter(function(x){ return V.all || V.t > 0 && x.t <= V.t + .05; }), st = E.stats(me, S.an);
   $('tally').innerHTML = Object.keys(E.LENS).map(function(k){ var l = E.LENS[k]; return '<div class="c-' + l.color + '" title="' + l.plain + '"><b class="num">' + (k === 'VA' ? st.by.VA_YES + '<small>／' + st.vn + '</small>' : st.lens[k]) + '</b><small>' + (k === 'VA' ? '可查證／全部' : l.name) + '</small></div>'; }).join('');
+}
+/* 即時心理指標（live bar） */
+var LB = [['detail', '情境細節', 'rm', '時間、地點、感官等細節'], ['yes', '可查證', 'va', '數字、文件等查得到的細節'], ['hedge', '模糊保留', 'lg', '保留語氣或來源不明'], ['push', '說服力道', 'ps', '使用說服話術的密集程度']];
+function buildBars(){
+  var b = $('lb'); if(!b) return;
+  function row(id, name, cls, tip){ return '<div class="lr c-' + cls + '" title="' + tip + '"><span>' + name + '</span><i><u id="b-' + id + '"></u></i></div>'; }
+  b.innerHTML = '<div class="lbh"><b id="lbNow"></b><small>說出口的情緒，不代表內心感受</small></div><div class="lbg"><div><div class="lr dv c-em" title="用詞偏負向或偏正向"><span>負向↔正向</span><i><u id="b-v"></u></i></div>' + row('p', '語氣強度', 'em', '聲音的音量、起伏與速度，需由 AI 讀取影片') +
+    E.KINDS.map(function(k, i){ return row('e' + i, k, 'em', '最近的話用了多少' + k + '的字眼'); }).join('') + '</div><div>' + LB.map(function(x){ return row(x[0], x[1], x[2], x[3]); }).join('') + '<div class="strip" id="strip" title="整段情緒走勢，往上偏正向、往下偏負向，點一下可跳到該處"></div></div></div>';
+  redrawStrip(); drawBars();
+}
+function stripSVG(h){
+  var me = mine(), end = S.segs.length ? S.segs[S.segs.length - 1].e : 1, m = h / 2;
+  return '<svg viewBox="0 0 1000 ' + h + '" preserveAspectRatio="none" width="100%" height="' + h + '" aria-hidden="true"><line x1="0" x2="1000" y1="' + m + '" y2="' + m + '" stroke="#AEB8C6"/>' + me.map(function(x){
+    var e = S.an[x.id].emo, v = E.emoV(e), l = e.k === E.CALM ? 1.5 : Math.max(4, Math.abs(v || e.n) / 3 * (m - 2)), y = v > 0 ? m - l : v < 0 ? m : m - l / 2, w = Math.max(4, (x.e - x.t) / end * 1000);
+    return '<rect x="' + (x.t / end * 1000).toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + l.toFixed(1) + '" fill="' + (v > 0 ? '#6A4BB0' : v < 0 ? '#B85C14' : '#7C8797') + '"/>'; }).join('') + '</svg>';
+}
+function redrawStrip(){ if($('strip')) $('strip').innerHTML = stripSVG(44) + '<em id="head"></em>'; moveHead(); }
+function moveHead(){ if($('head') && S.segs.length) $('head').style.left = Math.min(100, V.t / S.segs[S.segs.length - 1].e * 100) + '%'; }
+function drawBars(){
+  if(!$('b-v')) return; var me = mine(), r = E.live(me, S.an, V.t), v = $('b-v').style, hasVoice = me.some(function(x){ return x.p != null; });
+  v.width = Math.abs(r.v) * 50 + '%'; v.left = r.v < 0 ? 50 - Math.abs(r.v) * 50 + '%' : '50%'; $('b-v').className = r.v < 0 ? 'neg' : '';
+  $('b-p').style.width = (r.p || 0) * 100 + '%'; $('b-p').closest('.lr').classList.toggle('na', !hasVoice);
+  E.KINDS.forEach(function(k, i){ $('b-e' + i).style.width = r.emo[k] * 100 + '%'; }); LB.forEach(function(x){ $('b-' + x[0]).style.width = r.bars[x[0]] * 100 + '%'; });
+  var top = E.KINDS.slice().sort(function(a, b){ return r.emo[b] - r.emo[a]; })[0], s;
+  if(!(V.t > 0)) s = '播放後開始變化'; else if(r.w < .25) s = S.target + '：目前沒有發言';
+  else s = S.target + '：' + (r.emo[top] > .15 ? '用詞表達' + top : '用詞平穩') + (r.p != null ? '，語氣' + E.POWER[Math.round(r.p * 3)] : '');
+  if($('lbNow').textContent !== s) $('lbNow').textContent = s; moveHead();
 }
 function mark(jump){
   var cur = null; S.segs.forEach(function(x){ if(x.t <= V.t + .05 && (!V.only || x.spk === S.target)) cur = x; });
@@ -213,7 +240,7 @@ function mark(jump){
 function onTime(t){
   V.t = t; if(V.tab !== 'live' || !$('sheet')) return;
   if(!V.all){ var v = visible(); if(v.length !== shown){ if(shown > 0 && v.length > shown){ $('sheet').insertAdjacentHTML('beforeend', v.slice(shown).map(lineHTML).join('')); shown = v.length; drawTally(); } else drawSheet(); } }
-  mark(); drawClock();
+  mark(); drawBars(); drawClock();
 }
 
 /* ---------- 播放器：YouTube；不能嵌入時改用計時播放 ---------- */
@@ -254,6 +281,7 @@ setInterval(function(){
 }, 200);
 
 /* ---------- 分頁 3：報告 ---------- */
+function fileName(){ return '口語陳述心理分析-' + S.target.replace(/[\\\/:*?"<>|#&']/g, '') + '-' + today(); }
 function ytLink(t){ return S.vid && S.src !== 'sample' ? 'https://www.youtube.com/watch?v=' + S.vid + '&t=' + Math.floor(t) + 's' : ''; }
 function tl(x){ var u = ytLink(x.t); return u ? '<a href="' + u + '" target="_blank" rel="noopener">' + E.fmt(x.t) + '</a>' : E.fmt(x.t); }
 function q(id){ var x = seg(id); return x ? tl(x) + '「' + esc(x.text) + '」' : ''; }
@@ -274,20 +302,23 @@ function reportBody(){
   if(!st.enough) h += '<p>發言量不足（至少需要 12 句、250 字），不計算整段指標，避免過度解讀。</p>';
   else h += '<p>每 100 字有 <b>' + r1(st.density) + '</b> 個情境細節；在可以歸類的說法中，<b>' + (st.verify == null ? '—' : Math.round(st.verify) + '%') + '</b> 帶有可查證的細節（共 ' + st.vn + ' 處）。語速約每分鐘 ' + Math.round(st.rate) + ' 字（依逐字稿時間估算）。</p>' +
     (f.bl.length ? '<div class="tw"><table><thead><tr><th>段落</th><th>情境細節／每 100 字</th><th>可查證比例</th></tr></thead><tbody>' + f.bl.map(function(b){ return '<tr><td>' + E.fmt(b.from) + '–' + E.fmt(b.to) + '</td><td><span class="bb" style="width:' + (b.s.density / mx * 8).toFixed(1) + 'rem"></span>' + r1(b.s.density) + '</td><td>' + (b.s.verify == null ? '沒有可歸類的說法' : '<span class="bb v" style="width:' + (b.s.verify / 100 * 8).toFixed(1) + 'rem"></span>' + Math.round(b.s.verify) + '%（' + b.s.by.VA_YES + '／' + b.s.vn + '）') + '</td></tr>'; }).join('') + '</tbody></table></div><p class="s">段落之間有高低很正常，話題不同就會不同。只適合用來找「這裡可以再問細一點」的地方。</p>' : '');
+  var pk = f.me.filter(function(x){ return S.an[x.id].emo.k !== E.CALM; });
+  h += '<h2>情緒表達的變化</h2><p>' + (pk.length ? E.KINDS.filter(function(k){ return st.emo[k]; }).map(function(k){ return k + ' ' + st.emo[k] + ' 句'; }).join('、') + '，其餘 ' + st.emo[E.CALM] + ' 句用詞平穩。' : '沒有找到明顯的情緒用詞。') + (st.pn ? '平均語氣強度 ' + r1(st.power / st.pn) + '（0 平淡～3 強烈，AI 依聲音判讀）。' : '語氣強度沒有資料，需由 AI 讀取影片。') + '</p>' + stripSVG(60) + '<p class="s">橫軸是影片時間，往上偏正向、往下偏負向。這是說出口的情緒，不代表內心感受，也和真假無關。</p>' +
+    (pk.length ? '<ul>' + pk.slice().sort(function(a, b){ return S.an[b.id].emo.n - S.an[a.id].emo.n || a.t - b.t; }).slice(0, 6).map(function(x){ var e = S.an[x.id].emo; return '<li><b>' + e.k + '</b> ' + q(x.id) + '<span class="s">：「' + esc(e.quote) + '」' + esc(e.why) + '</span></li>'; }).join('') + '</ul>' : '');
   if(sm){
     h += '<h2>前後對不上的說法</h2>' + (sm.inconsistent.length ? '<ol>' + sm.inconsistent.map(function(x){ return '<li>' + q(x.a) + '<br>' + q(x.b) + '<br><b>對不上的地方：</b>' + esc(x.why) + (x.maybe ? '<br><b>可能的合理解釋：</b>' + esc(x.maybe) : '') + '</li>'; }).join('') + '</ol>' : '<p>沒有找到明顯對不上的說法。</p>');
     if(sm.verify.length) h += '<h2>優先查證</h2><ol>' + sm.verify.map(function(x){ return '<li>' + q(x.id) + '<br><b>怎麼查：</b>' + esc(x.how) + '</li>'; }).join('') + '</ol>';
     if(sm.ask.length) h += '<h2>可以追問的問題</h2><ul>' + sm.ask.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
   } else h += '<h2>前後對不上的說法</h2><p>這一項需要 AI 協助，目前還沒有執行。</p>';
   h += '<h2>逐句標記</h2><div class="tw"><table><thead><tr><th>時間</th><th>原句</th><th>類型</th><th>標記與依據</th></tr></thead><tbody>' + f.me.map(function(x){ var a = S.an[x.id];
-    return '<tr><td class="n">' + tl(x) + '</td><td>' + esc(x.text) + '</td><td style="white-space:nowrap">' + a.type + '</td><td>' + (a.tags.map(function(t){ var c = E.CODES[t.code], l = E.LENS[c.l]; return '<div><span class="g ' + l.color + '">' + l.name + '・' + c.name + '</span>「' + esc(t.quote) + '」<span class="s">' + esc(t.why) + '</span></div>'; }).join('') || '<span class="s">沒有標記</span>') + (a.check ? '<div><b>查證：</b>' + esc(a.check) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    return '<tr><td class="n">' + tl(x) + '</td><td>' + esc(x.text) + '</td><td style="white-space:nowrap">' + a.type + '</td><td>' + (a.tags.map(function(t){ var c = E.CODES[t.code], l = E.LENS[c.l]; return '<div><span class="g ' + l.color + '">' + l.name + '・' + c.name + '</span>「' + esc(t.quote) + '」<span class="s">' + esc(t.why) + '</span></div>'; }).join('') + (a.emo.k !== E.CALM ? '<div><span class="g em">情緒・' + a.emo.k + '</span>「' + esc(a.emo.quote) + '」</div>' : '') || '<span class="s">沒有標記</span>') + (a.check ? '<div><b>查證：</b>' + esc(a.check) + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
   h += '<h2>學理依據</h2>' + refsHTML() + '<h2>限制</h2><ul>' + E.LIMITS.map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul><p class="s">由「口語陳述心理分析」產出・工具創作者 Mark Tsai（蔡豐全）</p>';
   return h;
 }
-function refsHTML(){ return '<ul>' + E.REFS.map(function(r){ return '<li><b>' + (r.k === 'ALL' ? '人的判斷力' : E.LENS[r.k].name) + '：</b>' + (r.u ? '<a href="' + r.u + '" target="_blank" rel="noopener">' + esc(r.t) + '</a>' : esc(r.t)) + '<br><span class="s small">' + esc(r.n) + '</span></li>'; }).join('') + '</ul>'; }
+function refsHTML(){ return '<ul>' + E.REFS.map(function(r){ return '<li><b>' + (r.k === 'ALL' ? '人的判斷力' : r.k === 'EM' ? '情緒表達' : E.LENS[r.k].name) + '：</b>' + (r.u ? '<a href="' + r.u + '" target="_blank" rel="noopener">' + esc(r.t) + '</a>' : esc(r.t)) + '<br><span class="s small">' + esc(r.n) + '</span></li>'; }).join('') + '</ul>'; }
 function reportHTML(){
   if(!S.segs.length) return liveHTML();
-  return '<div class="card"><div class="btns" style="margin-top:0"><button class="btn" data-act="dlHtml">下載報告網頁</button><button class="btn alt" data-act="print">列印或存成 PDF</button><button class="btn alt" data-act="copyMd">複製成 Markdown</button></div>' + (S.sum ? '' : '<p class="small">還沒執行 AI 深入分析，報告目前只有規則標記。</p>') + '</div><article class="rep">' + reportBody() + '</article>';
+  return '<div class="card"><div class="btns" style="margin-top:0"><button class="btn" data-act="pdf">輸出 PDF</button><button class="btn alt" data-act="dlHtml">下載報告網頁</button><button class="btn alt" data-act="copyMd">複製成 Markdown</button><button class="btn alt danger" data-act="clear">清除內容</button></div><p class="small">按「輸出 PDF」後，在列印視窗的「目的地」選「另存為 PDF」，再按儲存。</p>' + (S.sum ? '' : '<p class="small">還沒執行 AI 深入分析，報告目前只有規則標記。</p>') + '</div><article class="rep">' + reportBody() + '</article>';
 }
 function drawReport(){ if(V.tab === 'report') $('panel-report').innerHTML = reportHTML(); }
 function mdCell(s){ return String(s).replace(/\|/g, '｜').replace(/\n/g, ' '); }
@@ -297,6 +328,7 @@ function mdReport(){
   L.push('', '> 這份報告不判斷真假，不能用來認定任何人說謊。', ''); if(sm && sm.overview) L.push('## 整體觀察', sm.overview, '');
   L.push('## 四個面向的標記數', '| 面向 | 合計 |', '|---|---|'); Object.keys(E.LENS).forEach(function(k){ L.push('| ' + E.LENS[k].name + ' | ' + st.lens[k] + ' |'); }); L.push('');
   if(st.enough) L.push('每 100 字 ' + r1(st.density) + ' 個情境細節；可查證比例 ' + (st.verify == null ? '—' : Math.round(st.verify) + '%') + '。', '');
+  L.push('## 情緒表達', E.KINDS.filter(function(k){ return st.emo[k]; }).map(function(k){ return k + ' ' + st.emo[k] + ' 句'; }).concat('平穩 ' + st.emo[E.CALM] + ' 句').join('、') + '。這是說出口的情緒，不代表內心感受。', '');
   if(sm){ L.push('## 前後對不上的說法'); if(!sm.inconsistent.length) L.push('沒有找到明顯對不上的說法。'); sm.inconsistent.forEach(function(x, i){ L.push((i + 1) + '. ' + Q(x.a) + ' ↔ ' + Q(x.b) + '：' + x.why + (x.maybe ? '（可能的合理解釋：' + x.maybe + '）' : '')); }); L.push('', '## 優先查證'); sm.verify.forEach(function(x){ L.push('- ' + Q(x.id) + '：' + x.how); }); L.push('', '## 可以追問的問題'); sm.ask.forEach(function(x){ L.push('- ' + x); }); L.push(''); }
   L.push('## 逐句標記', '| 時間 | 原句 | 類型 | 標記 |', '|---|---|---|---|'); f.me.forEach(function(x){ var a = S.an[x.id]; L.push('| ' + T(x) + ' | ' + mdCell(x.text) + ' | ' + a.type + ' | ' + mdCell(a.tags.map(function(t){ return E.CODES[t.code].name + '「' + t.quote + '」'; }).join('、')) + ' |'); });
   L.push('', '## 學理依據'); E.REFS.forEach(function(r){ L.push('- ' + r.t + (r.u ? ' ' + r.u : '') + '（' + r.n + '）'); }); L.push('', '## 限制'); E.LIMITS.forEach(function(x){ L.push('- ' + x); }); return L.join('\n') + '\n';
@@ -306,7 +338,7 @@ function mdReport(){
 function aboutHTML(){
   return '<div class="card"><h3>這個工具看什麼</h3><p>它分析「說了什麼、怎麼說」，不看表情動作，也不會說誰在說謊。研究顯示，一般人判斷真假的平均答對率只有 54%，表情和動作也沒有可靠的說謊訊號。</p>' +
     Object.keys(E.LENS).map(function(k){ var l = E.LENS[k]; return '<p><span class="tag c-' + l.color + '" style="padding:.1rem .45rem">' + l.name + '</span> ' + l.plain + '<br><span class="small">標記：' + Object.keys(E.CODES).filter(function(c){ return E.CODES[c].l === k; }).map(function(c){ return E.CODES[c].name; }).join('、') + '</span></p>'; }).join('') +
-    '</div><div class="card"><h3>參考文獻</h3>' + refsHTML() + '<p class="small">效果量是研究裡兩組差異的大小，約 0.2 算小、0.5 算中等、0.8 以上算大。</p></div><div class="card"><h3>限制</h3><ul>' + E.LIMITS.map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul><p><a href="manual.html">看完整操作手冊</a></p></div>';
+    '<p><span class="tag c-em" style="padding:.1rem .45rem">情緒表達</span> 即時指標用「正負向」和「語氣強度」兩個維度，加上愉快、緊張、生氣、難過、驚訝五類用詞。只看說出口的話和聲音強度，不看表情，也不推測內心。<br><span class="small">指標反映鎖定人物最近說的話，每過 8 秒影響減半，30 秒後歸零。這個速度是本工具自訂的。</span></p></div><div class="card"><h3>參考文獻</h3>' + refsHTML() + '<p class="small">效果量是研究裡兩組差異的大小，約 0.2 算小、0.5 算中等、0.8 以上算大。</p></div><div class="card"><h3>限制</h3><ul>' + E.LIMITS.map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul><p><a href="manual.html">看完整操作手冊</a></p></div>';
 }
 
 /* ---------- 共用 ---------- */
@@ -387,17 +419,25 @@ var ACT = {
   rename:function(){ openModal('<h2>改名或合併人物</h2><p class="small">把兩個人改成同一個名字，就會合併。</p>' + speakers().map(function(x){ return '<label class="fld">' + esc(x.k) + '（' + x.n + ' 句）<input data-ren="' + esc(x.k) + '" value="' + esc(x.k) + '" maxlength="30"></label>'; }).join('') + '<div class="vstack"><button class="btn" data-act="renGo">儲存</button><button class="btn alt" data-act="close">取消</button></div>'); },
   renGo:function(){ if(V.busy){ toast('分析進行中，請稍候'); return; } var m = {}, n = speakers().length; document.querySelectorAll('[data-ren]').forEach(function(i){ m[i.dataset.ren] = i.value.trim() || i.dataset.ren; }); var sp = {}; S.segs.forEach(function(x){ x.spk = m[x.spk]; }); Object.keys(S.spk).forEach(function(k){ var t = m[k] || k; if(!sp[t]) sp[t] = S.spk[k]; }); S.spk = sp; S.target = m[S.target]; if(speakers().length !== n) S.sum = null; save(); closeModal(); renderLive(); },
   toggle:function(){ var end = S.segs[S.segs.length - 1].e; if(!PL.on && V.t >= end - .1){ V.t = 0; drawSheet(); } PL.on = !PL.on; PL.last = Date.now(); drawClock(); },
-  dlHtml:function(){ var t = '口語陳述心理分析-' + S.target.replace(/[\\\/:*?"<>|#&']/g, '') + '-' + today(); download(t + '.html', '<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(t) + '</title><style>body{margin:0 auto;max-width:60rem;padding:1.5rem 1.2rem;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif}' + $('repCss').textContent + '</style></head><body class="rep">' + reportBody() + '</body></html>', 'text/html'); },
-  print:function(){ window.print(); }, copyMd:function(){ copyText(mdReport(), '已複製，可以貼到 Obsidian'); },
+  dlHtml:function(){ var t = fileName(); download(t + '.html', '<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(t) + '</title><style>body{margin:0 auto;max-width:60rem;padding:1.5rem 1.2rem;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif}' + $('repCss').textContent + '</style></head><body class="rep">' + reportBody() + '</body></html>', 'text/html'); },
+  pdf:function(){
+    if(!S.segs.length){ toast('還沒有內容可以輸出'); return; }
+    if(V.tab !== 'report') goTab('report'); var old = document.title; document.title = fileName();
+    var done = function(){ document.title = old; window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done);
+    (document.fonts && document.fonts.ready || Promise.resolve()).then(function(){ setTimeout(function(){ window.print(); }, 60); });
+  },
+  clear:function(){ if(V.busy){ toast('分析進行中，請先停止或稍候'); return; } openModal('<h2>清除目前的內容？</h2><p>影片網址、逐字稿、標記和報告都會刪掉，無法復原。AI 金鑰和顯示設定會保留。</p><div class="vstack"><button class="btn red" data-act="clearYes">確定清除</button><button class="btn alt" data-act="backup">先下載備份檔</button><button class="btn alt" data-act="close">取消</button></div>'); },
+  clearYes:function(){ if(V.busy) return; S = blank(); V.t = 0; V.msg = ''; save(); closeModal(); V.tab = 'source'; lsSet('tab', 'source'); render(); window.scrollTo(0, 0); toast('已清除內容'); }, copyMd:function(){ copyText(mdReport(), '已複製，可以貼到 Obsidian'); },
   backup:function(){ download('口語陳述心理分析備份-' + today() + '.json', JSON.stringify({app:APP, v:1, saved:new Date().toISOString(), state:S}, null, 1), 'application/json'); }, restore:function(){ $('restoreFile').click(); },
   wipe:function(){ openModal('<h2>清除全部資料？</h2><p>逐字稿、標記和 AI 金鑰都會刪掉，無法復原。</p><div class="vstack"><button class="btn red" data-act="wipeYes">確定清除</button><button class="btn alt" data-act="close">取消</button></div>'); },
   wipeYes:function(){ ['state', 'tab', 'ai', 'all', 'only'].forEach(lsDel); S = blank(); V.all = V.only = false; V.msg = ''; V.t = 0; closeModal(); V.tab = 'source'; render(); toast('已清除'); },
   install:function(){ if(window._dp){ window._dp.prompt(); window._dp = null; return; } openModal('<h2>📲 加入主畫面</h2><p>' + (ios ? '用 Safari 開啟，按下方的分享按鈕，再選「加入主畫面」。' : '按瀏覽器右上角的選單，選「安裝應用程式」或「加到主畫面」。') + '</p><div class="vstack"><button class="btn" data-act="close">知道了</button></div>'); }
 };
 document.addEventListener('click', function(ev){
-  var t = ev.target; if(t === $('modal')){ ACT.close(); return; } t = t.closest('button,[data-act]'); if(!t) return; var d = t.dataset;
+  var t = ev.target, sp = t.closest('#strip'); if(sp){ var bx = sp.getBoundingClientRect(); seekTo(Math.max(0, (ev.clientX - bx.left) / bx.width) * S.segs[S.segs.length - 1].e); return; } if(t === $('modal')){ ACT.close(); return; } t = t.closest('button,[data-act]'); if(!t) return; var d = t.dataset;
   if(d.act && ACT[d.act]) ACT[d.act](); else if(d.go) goTab(d.go); else if(d.spk) pickTarget(d.spk); else if(d.seek) seekTo(+d.seek);
-  else if(d.rm){ var a = d.rm.split('.'), an = S.an[a[0]]; an.tags.splice(+a[1], 1); an.edited = true; S.edits++; save(); var el = $('ln-' + a[0]); el.outerHTML = lineHTML(seg(a[0])); nowId = ''; mark(true); drawTally(); }
+  else if(d.rm){ var a = d.rm.split('.'), an = S.an[a[0]]; an.tags.splice(+a[1], 1); an.edited = true; S.edits++; save(); redrawStrip(); drawBars(); var el = $('ln-' + a[0]); el.outerHTML = lineHTML(seg(a[0])); nowId = ''; mark(true); drawTally(); }
+  else if(d.rmemo){ var an2 = S.an[d.rmemo]; an2.emo = {k:E.CALM, n:0, quote:'', why:''}; an2.edited = true; S.edits++; save(); $('ln-' + d.rmemo).outerHTML = lineHTML(seg(d.rmemo)); nowId = ''; mark(true); redrawStrip(); drawBars(); }
   else if(d.fontsize){ lsSet('fsize', d.fontsize); applyView(); openSettings('view'); }
 });
 document.addEventListener('change', function(ev){

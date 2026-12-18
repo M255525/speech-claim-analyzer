@@ -17,4 +17,10 @@ for (const x of d.segs) for (const t of an[x.id].tags) ok(x.text.includes(t.quot
 eq(E.cleanSummary({ inconsistent: [{ a: 's1', b: 's999', why: 'x' }], ask: ['他為什麼說謊？', '可以提供資料嗎？'] }, d.segs).inconsistent.length, 0);
 // 同一句重複判斷結果要一致（全域正規表示式不可殘留狀態）
 for (const x of d.segs) eq(E.ruleAnalyze(x.text), an[x.id]);
+const em = t => { const e = E.ruleAnalyze(t).emo; return e.k + e.n; };
+eq(em('我真的很開心！'), '愉快3'); eq(em('我不開心'), '難過1'); eq(em('我不擔心'), '平穩0'); eq(em('好像有人來'), '平穩0'); eq(em('我很生氣'), '生氣2'); eq(em('今天有三家店'), '平穩0');
+eq(E.cleanAi({ type: '事實', tags: [], emo: { k: '緊張', n: 9, quote: '擔心', why: '他明顯心虛' } }, '我擔心').emo, { k: '緊張', n: 3, quote: '擔心', why: '用了緊張的字眼' });
+eq(E.cleanAi({ tags: [], emo: { k: '緊張', n: 2, quote: '沒說過' } }, '我擔心').emo.k, '平穩'); eq(E.cleanAi({ tags: [], emo: { k: '憂鬱症', n: 2, quote: '我' } }, '我擔心').emo.k, '平穩');
+{ const g = E.normSegs([{ t: 0, e: 4, x: '我很生氣', p: 3 }, { t: 20, e: 22, x: '謝謝', p: '9' }, { t: 60, e: 61, x: '好', p: null }]), a2 = {}; g.forEach(x => a2[x.id] = E.ruleAnalyze(x.text)); eq(g.map(x => x.p), [3, 3, undefined]);
+  const L = t => E.live(g, a2, t); eq(L(0).w, 0); ok(L(2).v < 0 && L(2).p === 1 && L(2).emo['生氣'] > .6); ok(L(12).emo['生氣'] < L(2).emo['生氣']); ok(L(21).v > L(12).v); eq(L(55).w, 0); eq(L(60.5).p, null); }
 console.log('ok', n); for (const x of me) console.log(x.id, E.fmt(x.t), an[x.id].type, an[x.id].tags.map(t => E.CODES[t.code].name + '「' + t.quote + '」').join(' ')); console.log(st);

@@ -16,6 +16,8 @@
 - localStorage 前綴 `sca.`：`state`、`tab`、`all`、`only`、`fold`、`fsize`、`warnSeen`、`marquee`、`ai`。備份 JSON `app:'speech-claim-analyzer'`，不含金鑰。
 - 整段指標門檻：12 句、250 字（自訂）。
 
+- **即時心理指標（live bar）**：`E.live()` 取鎖定人物最近 30 秒的話，每 8 秒影響減半。情緒＝用詞（`an[id].emo`：愉快／緊張／生氣／難過／驚訝／平穩，n 1～3，引文要在原句內）；語氣強度＝逐字稿的 `p`（0～3，只有 AI 讀影片才有）。一律稱「說出口的情緒」，**不寫成內心狀態，不看表情，不和說謊連結**。
+
 ## 標準五件套
 跑馬燈（每秒 90px、最短 10 秒）、⚙ 常用設定、首訪警語、`manual.html`（改 `tools/manual_body.html` 再組合，`{{CREATOR}}` 換成創作者區塊）、PWA＋訪客計數（`m255525.speechclaimanalyzer`）。改版要把 `service-worker.js` 的 `CACHE_NAME` 尾數 +1。
 
