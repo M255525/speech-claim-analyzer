@@ -34,6 +34,7 @@ function normState(s){
   });
   b.av = A.norm(s.av); b.avVid = String(s.avVid || '').slice(0, 20);
   if(s.sum){ b.sum = E.cleanSummary(s.sum, b.segs); b.sum.demo = !!s.sum.demo; }
+  if(b.src === 'sample' && !Object.keys(b.av).length) b.av = A.fake(b.segs, function(x){ return E.emoV(b.an[x.id].emo); }); // 舊版存的範例補上模擬數值
   if(!b.segs.some(function(x){ return x.spk === b.target; })) b.target = mainSpk(b.segs);
   return b;
 }

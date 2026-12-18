@@ -56,6 +56,7 @@ try:
         with g.expect_download() as d: g.click('text=下載報告網頁')
         s = open(d.value.path(), encoding='utf8').read(); ok('逐句標記' in s and '<script' not in s, '報告下載'); ok('| 時間 |' in g.evaluate('_tool.md()'), 'Markdown')
         g.emulate_media(media='print'); ok(not g.is_visible('.tabs') and g.is_visible('.rep') and g.is_visible('#pdfWatermark'), '列印'); g.emulate_media(media='screen')
+        g.evaluate("var o=JSON.parse(localStorage.getItem('sca.state'));delete o.av;localStorage.setItem('sca.state',JSON.stringify(o));0"); g.reload(); ok(g.evaluate('Object.keys(_tool.S.av).length') > 100, '舊範例補數值')
         # AI 讀 YouTube
         g.click('nav >> text=1 選影片'); g.fill('#url', 'https://youtu.be/abcdefghijk'); g.click('text=開始讀取影片'); ok('需要 Gemini 金鑰' in g.inner_text('#srcMsg'), '缺金鑰提示')
         g.click('text=前往設定'); g.fill('#aiKey', 'TESTKEY'); g.click('#modalBox >> text=關閉'); ok('已設定' in g.inner_text('#panel-source'), '金鑰狀態'); ok(g.input_value('#url').endswith('abcdefghijk'), '網址保留')
