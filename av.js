@@ -7,7 +7,7 @@ var K = ['vol', 'f0', 'jaw', 'smile', 'down', 'frown', 'brow'], HZ = 4, MAXBIN =
 var NAME = {vol:'音量', f0:'音高', jaw:'嘴巴張開', smile:'嘴角上揚', down:'嘴角下垂', frown:'皺眉', brow:'挑眉'};
 var HIGH = {vol:'音量升高', f0:'音高升高', jaw:'嘴巴張大', smile:'嘴角上揚', down:'嘴角下垂', frown:'皺眉', brow:'挑眉'};
 var READ = {smile:'常見於愉快，也可能是禮貌或緊張', down:'常見於不悅，也可能只是發音或習慣', frown:'常見於不悅，也可能是專注、用力或光線太亮', brow:'常見於驚訝，也常用來加強語氣'};
-var FLOOR = {jaw:25, smile:30, down:20, frown:30, brow:30};
+var SPAN = {jaw:16, smile:18, down:10, frown:14, brow:14}; // 臉部動作至少要差這麼多才會拉滿，避免把雜訊放大
 function num(v, hi){ return v === null || v === undefined || v === '' || !isFinite(+v) ? null : Math.max(0, Math.min(hi, Math.round(+v))); }
 function norm(av){ var o = {}; if(av && typeof av === 'object') Object.keys(av).forEach(function(b){ if(!/^\d+$/.test(b) || +b > MAXBIN || !Array.isArray(av[b])) return; o[b] = K.map(function(k, i){ return num(av[b][i], k === 'f0' ? 600 : 100); }); }); return o; }
 function binsOf(x){ var a = [], b = Math.ceil(x.t * HZ), e = Math.floor(x.e * HZ); for(; b <= e; b++) a.push(b); return a; }
@@ -19,7 +19,8 @@ function base(av, segs, live){
   var c = K.map(function(){ return []; }), tot = 0, got = 0, face = 0;
   segs.forEach(function(x){ binsOf(x).forEach(function(b){ tot++; var v = av[b]; if(!v) return; got++; if(v[2] !== null) face++; v.forEach(function(n, i){ if(n !== null) c[i].push(n); }); }); });
   var r = {tot:tot, got:got, face:face, r:{}};
-  K.forEach(function(k, i){ if(live && c[i].length < 20){ r.r[k] = DEF[k]; r.few = true; return; } if(!c[i].length){ r.r[k] = null; return; } r.r[k] = k === 'vol' || k === 'f0' ? {lo:quant(c[i], .1), hi:Math.max(quant(c[i], .95), quant(c[i], .1) + (k === 'vol' ? 8 : 30)), hot:quant(c[i], .75)} : {lo:0, hi:Math.max(FLOOR[k], quant(c[i], .95)), hot:Math.max(FLOOR[k] * .6, quant(c[i], .75))}; });
+  K.forEach(function(k, i){ if(live && c[i].length < 20){ r.r[k] = DEF[k]; r.few = true; return; } if(!c[i].length){ r.r[k] = null; return; } r.r[k] = k === 'vol' || k === 'f0' ? {lo:quant(c[i], .1), hi:Math.max(quant(c[i], .95), quant(c[i], .1) + (k === 'vol' ? 8 : 30)), hot:quant(c[i], .75)} : rest(k, c[i]); });
+  function rest(k, a){ var lo = quant(a, .1) * .5, hi = Math.max(lo + SPAN[k], quant(a, .95) * 1.1); return {lo:lo, hi:hi, hot:Math.max(lo + (hi - lo) * .55, quant(a, .75))}; }
   return r;
 }
 function lev(bs, k, v){ var r = bs.r[k]; return v === null || v === undefined || !r ? null : Math.max(0, Math.min(1, (v - r.lo) / (r.hi - r.lo))); }
@@ -57,6 +58,18 @@ function relate(av, segs, v, s){
   return L.map(function(x){ var need = x.o.sent ? 10 : 60; return {id:x.id, a:x.a, b:x.b, tip:x.tip, n:x.o.n, sent:!!x.o.sent, ok:x.o.n >= need && x.o.r !== null, r:x.o.r, why:x.o.n < need ? '資料不足' : '沒有變化可比', word:x.o.r === null ? '' : word(x.o.r)}; });
 }
 function hot(bs, o){ return K.filter(function(k){ var r = bs.r[k]; return r && o[k] !== null && o[k] !== undefined && o[k] > r.hot && lev(bs, k, o[k]) > .55; }); }
+// 這個人在哪些時刻最明顯（彼此至少隔 3 秒）
+function peaks(av, segs, k, n){
+  var i = K.indexOf(k), a = []; segs.forEach(function(x){ binsOf(x).forEach(function(b){ var s = 0, m = 0; for(var d = -1; d <= 1; d++) if(av[b + d] && av[b + d][i] !== null){ s += av[b + d][i]; m++; } if(m >= 2) a.push([b, s / m]); }); });
+  if(a.length < 8) return []; a.sort(function(p, q){ return q[1] - p[1] || p[0] - q[0]; }); var mid = a[Math.floor(a.length / 2)][1], out = [];
+  for(var j = 0; j < a.length && out.length < n; j++){ if(a[j][1] - mid < (k === 'f0' ? 15 : 6)) break; if(!out.some(function(b){ return Math.abs(b - a[j][0]) < 3 * HZ; })) out.push(a[j][0]); }
+  return out.map(function(b){ return b / HZ; }).sort(function(p, q){ return p - q; });
+}
+// 和哪些項目最常一起變化
+function partners(av, segs, k){
+  var i = K.indexOf(k), bins = []; segs.forEach(function(x){ bins = bins.concat(binsOf(x)); });
+  return K.filter(function(q){ return q !== k; }).map(function(q){ var r = binRel(av, bins, i, K.indexOf(q)); return {k:q, r:r.r, n:r.n}; }).filter(function(o){ return o.n >= 60 && o.r !== null && Math.abs(o.r) >= .2; }).sort(function(a, b){ return Math.abs(b.r) - Math.abs(a.r); }).slice(0, 2);
+}
 function describe(av, bs, x){ var m = mean(av, x); return hot(bs, m).map(function(k){ return HIGH[k]; }); }
 
 // 虛構範例用的模擬數值
@@ -144,6 +157,6 @@ async function start(el, o){
 }
 function stop(){ var c = cap; cap = {on:false}; c.on = false; clearInterval(c.tm); if(c.st) c.st.getTracks().forEach(function(t){ t.stop(); }); if(c.ctx) c.ctx.close().catch(function(){}); }
 
-var API = {K:K, HZ:HZ, NAME:NAME, HIGH:HIGH, READ:READ, norm:norm, base:base, lev:lev, at:at, pearson:pearson, sync:sync, mean:mean, relate:relate, hot:hot, describe:describe, fake:fake, pitch:pitch, binsOf:binsOf, can:can, loadFace:loadFace, look:look, decode:decode, voice:voice, wav:wav, splitVoice:splitVoice, start:start, stop:stop, active:function(){ return cap.on; }, conn:function(){ return conn; }};
+var API = {K:K, HZ:HZ, NAME:NAME, HIGH:HIGH, READ:READ, norm:norm, base:base, lev:lev, at:at, pearson:pearson, sync:sync, mean:mean, relate:relate, hot:hot, describe:describe, peaks:peaks, partners:partners, word:word, fake:fake, pitch:pitch, binsOf:binsOf, can:can, loadFace:loadFace, look:look, decode:decode, voice:voice, wav:wav, splitVoice:splitVoice, start:start, stop:stop, active:function(){ return cap.on; }, conn:function(){ return conn; }};
 if(typeof module !== 'undefined' && module.exports) module.exports = API; else root.SCAV = API;
 })(typeof window !== 'undefined' ? window : this);

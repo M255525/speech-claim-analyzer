@@ -339,38 +339,48 @@ function buildAv(){
   if(!avOn()){ b.innerHTML = box; return; } var on = A.active(), smp = S.src === 'sample', fl = !!S.file, sel = '<label class="small">看哪張臉 <select id="avPick"><option value="big">最大的</option><option value="left">最左邊</option><option value="right">最右邊</option></select></label>';
   b.innerHTML = box + '<div class="avh"><b>語調・嘴巴・臉部</b><span id="avNote" class="small"></span><span class="grow"></span>' +
     (smp ? '' : fl ? (FILE && FILE.kind === 'video' ? sel : '') : on ? sel + '<button class="ibtn danger" data-act="avStop">停止收集</button>' : '<button class="' + (hasAv() ? 'ibtn' : 'btn') + '" data-act="avAsk">' + (hasAv() ? '繼續同步' : '開始同步顯示') + '</button>') + '</div>' +
-    '<div class="avg"><canvas id="avFace" width="240" height="280" role="img" aria-label="臉部與嘴巴描線"></canvas><div class="avb">' + AVG.map(function(g){ return '<div><em>' + g[0] + '</em>' + g[1].map(function(x){ return '<div class="lr c-av" title="' + (A.READ[x[0]] || '和這個人自己的平常狀態相比') + '"><span>' + x[1] + '</span><i><u id="a-' + x[0] + '"></u></i></div>'; }).join('') + '</div>'; }).join('') + '</div><canvas id="avLane"></canvas></div>' +
+    '<div class="avg"><canvas id="avFace" width="680" height="600" role="img" aria-label="臉部與嘴巴描線，旁邊標示動作大小" title="點眉毛或嘴巴，看詳細說明"></canvas><div class="avb">' + AVG.map(function(g){ return '<div><em>' + g[0] + '</em>' + g[1].map(function(x){ return '<button class="lr c-av" data-av="' + x[0] + '" aria-pressed="' + (AV.sel === x[0]) + '" title="點一下看說明與最明顯的時刻"><span>' + x[1] + '</span><i><u id="a-' + x[0] + '"></u><s id="pk-' + x[0] + '"></s></i></button>'; }).join('') + '</div>'; }).join('') + '</div><canvas id="avLane" title="點一下跳到那個時間"></canvas></div><div class="avd" id="avSel" hidden></div>' +
     '<p class="avr" id="avRel"></p>';
-  if($('avPick')) $('avPick').value = AV.pick; drawAv();
+  if($('avPick')) $('avPick').value = AV.pick; AV.pk = {}; drawAv(); drawSel(true);
 }
+var HOTC = '#2B5FB8', INK = '#24324A';
+function avLit(k, hs){ return AV.sel === k || (!AV.sel && hs.indexOf(k) >= 0); }
 function drawFace(o, bs){
-  var c = $('avFace'); if(!c) return; var g = c.getContext('2d'), W = 240, H = 280; g.clearRect(0, 0, W, H); g.lineCap = 'round'; var cn = A.conn();
+  var c = $('avFace'); if(!c) return; var g = c.getContext('2d'), W = 206, H = 300; g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 340, 300); g.lineCap = g.lineJoin = 'round'; var cn = A.conn(), hs = A.hot(bs, o), no = o.jaw === null, by = 92, my = 212, bx = 160, mx = 140;
+  var mouth = ['jaw', 'smile', 'down'].some(function(k){ return avLit(k, hs); }), brow = ['frown', 'brow'].some(function(k){ return avLit(k, hs); });
   if(AV.lm && cn && performance.now() - AV.lt < 500){
     var L = AV.lm, x0 = 1, x1 = 0, y0 = 1, y1 = 0; L.forEach(function(p){ x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); });
-    var k = Math.min((W - 24) / ((x1 - x0) * AV.ar), (H - 24) / (y1 - y0)), X = function(p){ return W / 2 + (p.x - (x0 + x1) / 2) * AV.ar * k; }, Y = function(p){ return H / 2 + (p.y - (y0 + y1) / 2) * k; };
-    var line = function(a, col, w){ g.strokeStyle = col; g.lineWidth = w; g.beginPath(); a.forEach(function(q){ g.moveTo(X(L[q.start]), Y(L[q.start])); g.lineTo(X(L[q.end]), Y(L[q.end])); }); g.stroke(); };
-    line(cn.line, '#8793A6', 2.5); line(cn.brow, '#24324A', 4); line(cn.lips, '#24324A', 4.5); return;
+    var k = Math.min((W - 14) / ((x1 - x0) * AV.ar), (H - 20) / (y1 - y0)), X = function(p){ return W / 2 + (p.x - (x0 + x1) / 2) * AV.ar * k; }, Y = function(p){ return H / 2 + (p.y - (y0 + y1) / 2) * k; };
+    var line = function(a, col, w){ var r = {x:0, y:0, n:0}; g.strokeStyle = col; g.lineWidth = w; g.beginPath(); a.forEach(function(q){ var p = L[q.start], z = L[q.end]; if(!p || !z) return; g.moveTo(X(p), Y(p)); g.lineTo(X(z), Y(z)); r.x = Math.max(r.x, X(p)); r.y += Y(p); r.n++; }); g.stroke(); r.y /= Math.max(1, r.n); return r; };
+    line(cn.line, '#8793A6', 2.2); var rb = line(cn.brow, brow ? HOTC : INK, brow ? 6 : 4), rm = line(cn.lips, mouth ? HOTC : INK, mouth ? 6 : 4); bx = rb.x; by = rb.y; mx = rm.x; my = rm.y;
+  } else {
+    var v = function(k){ return no ? 0 : A.lev(bs, k, o[k]) || 0; }, ink = no ? '#C5CDD9' : INK, soft = no ? '#DCE2EA' : '#8793A6', cx = 103;
+    g.lineWidth = 3; g.strokeStyle = soft; g.beginPath(); g.ellipse(cx, 150, 90, 130, 0, 0, 7); g.stroke();
+    [-1, 1].forEach(function(s){ g.strokeStyle = soft; g.lineWidth = 3; g.beginPath(); g.ellipse(cx + s * 37, 126, 16, 9, 0, 0, 7); g.stroke(); g.strokeStyle = !no && brow ? HOTC : ink; g.lineWidth = !no && brow ? 7 : 5; var y = 98 - v('brow') * 20; g.beginPath(); g.moveTo(cx + s * 60, y + 3); g.quadraticCurveTo(cx + s * 40, y - 8, cx + s * 18, y + v('frown') * 18); g.stroke(); });
+    var cy = 214, w = 34 + v('smile') * 12, cr = (v('down') - v('smile')) * 17, j = v('jaw') * 34; g.strokeStyle = !no && mouth ? HOTC : ink; g.lineWidth = !no && mouth ? 7 : 5; g.beginPath(); g.moveTo(cx - w, cy + cr); g.quadraticCurveTo(cx, cy - 5 - cr * .4, cx + w, cy + cr); g.quadraticCurveTo(cx, cy + 7 + j * 2 - cr * .4, cx - w, cy + cr); g.closePath(); if(j > 4){ g.fillStyle = '#D9DFE8'; g.fill(); } g.stroke(); bx = 163; mx = cx + w;
   }
-  var v = function(k){ return o.jaw === null ? 0 : A.lev(bs, k, o[k]) || 0; }, no = o.jaw === null, ink = no ? '#C5CDD9' : '#24324A', soft = no ? '#DCE2EA' : '#8793A6';
-  g.lineWidth = 3; g.strokeStyle = soft; g.beginPath(); g.ellipse(120, 140, 88, 118, 0, 0, 7); g.stroke();
-  [-1, 1].forEach(function(s){ g.strokeStyle = soft; g.beginPath(); g.ellipse(120 + s * 36, 118, 15, 8, 0, 0, 7); g.stroke(); g.strokeStyle = ink; g.lineWidth = 5; var y = 92 - v('brow') * 13; g.beginPath(); g.moveTo(120 + s * 58, y + 3); g.quadraticCurveTo(120 + s * 38, y - 7, 120 + s * 18, y + v('frown') * 13); g.stroke(); g.lineWidth = 3; });
-  var cy = 198, w = 34 + v('smile') * 9, cr = (v('down') - v('smile')) * 13, j = v('jaw') * 30; g.strokeStyle = ink; g.lineWidth = 5; g.beginPath(); g.moveTo(120 - w, cy + cr); g.quadraticCurveTo(120, cy - 5 - cr * .4, 120 + w, cy + cr); g.quadraticCurveTo(120, cy + 7 + j * 2 - cr * .4, 120 - w, cy + cr); g.closePath(); if(j > 4){ g.fillStyle = '#D9DFE8'; g.fill(); } g.stroke();
+  // 直接標在眉毛與嘴巴旁邊的橫條
+  function tip(x, y, at, ks, lit){ g.strokeStyle = lit && !no ? HOTC : '#AEB8C6'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x + 5, y); g.lineTo(216, at); g.stroke(); var top = at - ks.length * 18;
+    ks.forEach(function(q, i){ var yy = top + i * 36, l = no ? 0 : A.lev(bs, q[0], o[q[0]]) || 0, on = avLit(q[0], hs) && !no; g.font = (on ? '700 ' : '') + '22px "Noto Sans TC",sans-serif'; g.textBaseline = 'alphabetic'; g.fillStyle = on ? HOTC : '#566174'; g.fillText(q[1], 220, yy + 19); g.fillStyle = '#E1E6EE'; g.fillRect(220, yy + 24, 116, 8); g.fillStyle = on ? HOTC : INK; g.fillRect(220, yy + 24, 116 * l, 8); }); }
+  tip(bx, by, 82, [['brow', '挑眉'], ['frown', '皺眉']], brow); tip(mx, my, 212, [['jaw', '嘴巴張開'], ['smile', '嘴角上揚'], ['down', '嘴角下垂']], mouth);
 }
 function drawLanes(bs){
   var c = $('avLane'); if(!c) return; var d = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight; if(!W) return; if(c.width !== Math.round(W * d) || c.height !== Math.round(H * d)){ c.width = Math.round(W * d); c.height = Math.round(H * d); }
-  var g = c.getContext('2d'), R = [['vol', '音量'], ['f0', '音高'], ['jaw', '張嘴'], ['smile', '微笑'], ['frown', '皺眉']], rh = (H - 16) / R.length, t0 = Math.max(0, V.t - 14), t1 = t0 + 18, lx = 34, X = function(t){ return lx + (t - t0) / (t1 - t0) * (W - lx); };
+  var g = c.getContext('2d'), R = [['vol', '音量'], ['f0', '音高'], ['jaw', '張嘴'], AV.sel === 'down' ? ['down', '下垂'] : ['smile', '微笑'], AV.sel === 'brow' ? ['brow', '挑眉'] : ['frown', '皺眉']], pick = AV.sel === 'swing' ? 'f0' : AV.sel, rh = (H - 16) / R.length, t0 = Math.max(0, V.t - 14), t1 = t0 + 18, lx = 34, X = function(t){ return lx + (t - t0) / (t1 - t0) * (W - lx); };
   g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H); g.font = '11px "Noto Sans TC",sans-serif'; g.textBaseline = 'middle';
   mine().forEach(function(x){ if(x.e < t0 || x.t > t1) return; var v = segV(x), n = segN(x), a = Math.max(lx, X(x.t)), b = Math.min(W, X(x.e)); g.fillStyle = '#EEF2F8'; g.fillRect(a, 0, b - a, H - 16); g.fillStyle = v > 0 ? '#6A4BB0' : v < 0 ? '#B85C14' : n ? '#7C8797' : '#C5CDD9'; g.fillRect(a, H - 13, Math.max(1, b - a - 1), 11); });
   g.fillStyle = '#566174'; g.fillText('用詞', 2, H - 7);
-  R.forEach(function(r, i){ var y = i * rh, ix = A.K.indexOf(r[0]); g.fillStyle = '#566174'; g.fillText(r[1], 2, y + rh / 2); g.strokeStyle = '#DCE2EA'; g.lineWidth = 1; g.beginPath(); g.moveTo(lx, y + rh - .5); g.lineTo(W, y + rh - .5); g.stroke();
-    g.strokeStyle = '#24324A'; g.lineWidth = 1.7; g.beginPath(); var pen = false; for(var b = Math.floor(t0 * A.HZ); b <= t1 * A.HZ; b++){ var v = S.av[b], l = v ? A.lev(bs, r[0], v[ix]) : null; if(l === null){ pen = false; continue; } var px = X(b / A.HZ), py = y + rh - 2 - l * (rh - 5); if(px < lx) continue; if(pen) g.lineTo(px, py); else g.moveTo(px, py); pen = true; } g.stroke(); });
+  R.forEach(function(r, i){ var y = i * rh, ix = A.K.indexOf(r[0]); var on = pick === r[0]; g.fillStyle = on ? HOTC : '#566174'; g.fillText(r[1], 2, y + rh / 2); g.strokeStyle = '#DCE2EA'; g.lineWidth = 1; g.beginPath(); g.moveTo(lx, y + rh - .5); g.lineTo(W, y + rh - .5); g.stroke();
+    g.globalAlpha = pick && !on ? .3 : 1; g.strokeStyle = on ? HOTC : INK; g.lineWidth = on ? 2.6 : 1.7; g.beginPath(); var pen = false; for(var b = Math.floor(t0 * A.HZ); b <= t1 * A.HZ; b++){ var v = S.av[b], l = v ? A.lev(bs, r[0], v[ix]) : null; if(l === null){ pen = false; continue; } var px = X(b / A.HZ), py = y + rh - 2 - l * (rh - 5); if(px < lx) continue; if(pen) g.lineTo(px, py); else g.moveTo(px, py); pen = true; } g.stroke(); g.globalAlpha = 1; });
   g.strokeStyle = '#B3372B'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(V.t), 0); g.lineTo(X(V.t), H); g.stroke();
 }
 function drawAv(){
   if(!$('avFace')) return; var bs = avBase(), o = A.at(S.av, V.t), nw = AV.now && performance.now() - AV.nt < 450 ? AV.now : null, cur = mine().filter(function(x){ return x.t <= V.t && V.t <= x.e + .3; })[0], s;
   if(nw) A.K.forEach(function(k){ if(nw[k] !== null && nw[k] !== undefined){ o[k] = nw[k]; o.any = true; } }); // 播放中直接用這一刻的數值，橫條不會慢半拍
   ['vol', 'f0', 'jaw', 'smile', 'down', 'frown', 'brow'].forEach(function(k){ $('a-' + k).style.width = (A.lev(bs, k, o[k]) || 0) * 100 + '%'; }); $('a-swing').style.width = (o.swing || 0) * 100 + '%';
-  drawFace(o, bs); drawLanes(bs);
+  var hs = A.hot(bs, o), tn = performance.now(); document.querySelectorAll('[data-av]').forEach(function(b){ var k = b.dataset.av, l = k === 'swing' ? o.swing || 0 : A.lev(bs, k, o[k]) || 0, p = AV.pk[k] || (AV.pk[k] = {v:0, t:tn}); b.classList.toggle('hot', k === 'swing' ? l > .6 : hs.indexOf(k) >= 0);
+    if(l >= p.v){ p.v = l; p.t = tn; } else if(tn - p.t > 900) p.v = Math.max(l, p.v - .04); $('pk-' + k).style.left = p.v * 100 + '%'; });
+  drawFace(o, bs); drawLanes(bs); if(AV.sel) drawSel(A.active() && Date.now() - (AV.selAt || 0) > 10000 && !($('avSel').contains(document.activeElement)));
   var pct = bs.tot ? Math.round(bs.got / bs.tot * 100) : 0, n = $('avNote');
   n.textContent = S.src === 'sample' ? '範例的數值是模擬的' : S.file ? fileState() : A.active() ? '同步中，已完成 ' + pct + '%' + (AV.audio ? '' : '（沒有聲音）') + (AV.n ? '' : '，畫面中沒有臉') : hasAv() ? '已收集 ' + pct + '%' : '';
   if(AV.err) s = AV.err; else if(!hasAv() && !A.active()) s = S.file ? (FILE ? '正在準備，馬上就好。' : '請重新選擇檔案。') : '按「開始同步顯示」並同意分享這個分頁，橫條就會跟著影片動。'; else if(A.active() && !hasAv()) s = '已就緒，請播放影片。'; else if(!o.any) s = '這個時間點沒有資料。'; else {
@@ -380,6 +390,17 @@ function drawAv(){
   }
   if($('avRel').textContent !== s) $('avRel').textContent = s; $('avRel').classList.toggle('bad', !!AV.err);
 }
+// 點選的項目：現在多明顯、可能原因、常一起變化的項目、最明顯的時刻
+function drawSel(full){
+  var b = $('avSel'); if(!b) return; var k = AV.sel; b.hidden = !k; if(!k) return; var key = k === 'swing' ? 'f0' : k, bs = avBase();
+  if(full || !$('selNow')){
+    var me = mine(), pk = A.peaks(S.av, me, key, 6), pt = A.partners(S.av, me, key), nm = k === 'swing' ? '語調起伏' : A.NAME[k]; AV.selAt = Date.now();
+    b.innerHTML = '<p><b>' + nm + '</b>：<span id="selNow"></span><button class="linkbtn" data-act="avUnsel">關閉</button></p>' + (A.READ[k] ? '<p class="small">' + A.READ[k] + '。</p>' : '<p class="small">' + (k === 'vol' ? '聲音大小，受收音和背景音樂影響。' : k === 'f0' ? '聲音高低，強調或激動時常會升高。' : k === 'swing' ? '最近 2 秒音高的變化幅度，越大代表語調越有起伏。' : '說話時嘴巴張開的程度，通常跟著音量變化。') + '</p>') +
+      '<p class="small"><b>常一起變化：</b>' + (pt.length ? pt.map(function(x){ return A.NAME[x.k] + '（' + A.word(x.r) + '）'; }).join('、') : '資料還不夠，或沒有明顯關聯') + '</p><div class="pkl"><b class="small">最明顯的時刻：</b>' + (pk.length ? pk.map(function(t){ return '<button class="ibtn num" data-seek="' + Math.max(.1, t - .5) + '">' + E.fmt(t) + '</button>'; }).join('') : '<span class="small">資料還不夠</span>') + '</div>';
+  }
+  var o = A.at(S.av, V.t), v = AV.now && performance.now() - AV.nt < 450 && k !== 'swing' ? AV.now[k] : o[k], l = k === 'swing' ? v : A.lev(bs, k, v), t = l === null || l === undefined ? '這一刻沒有資料　' : (l > .75 ? '現在很明顯' : l > .45 ? '現在有些明顯' : l > .2 ? '現在輕微' : '現在不明顯') + '（' + Math.round(l * 100) + '%）　'; if($('selNow').textContent !== t) $('selNow').textContent = t;
+}
+function avSelect(k){ AV.sel = AV.sel === k ? '' : k; document.querySelectorAll('[data-av]').forEach(function(b){ b.setAttribute('aria-pressed', String(b.dataset.av === AV.sel)); }); drawAv(); drawSel(true); }
 function avFrame(r){
   AV.n = r.n; if(r.lm){ AV.lm = r.lm; AV.lt = performance.now(); AV.ar = r.ar; }
   var fc = r.face || {}; AV.now = smooth({vol:r.vol, f0:r.f0, jaw:fc.jaw, smile:fc.smile, down:fc.down, frown:fc.frown, brow:fc.brow}); AV.nt = performance.now();
@@ -612,6 +633,7 @@ var ACT = {
     try{ var j = TOOL_AI.parseJson(t); if(!j.overview && !j.inconsistent && !j.verify) throw 0; S.sum = E.cleanSummary(j, mine()); save(); closeModal(); say('已套用前後比對結果，請看報告。'); }catch(e){ m.textContent = '看不懂這段回覆，請貼上完整的 JSON（大括號開頭的內容）。'; } },
   rename:function(){ openModal('<h2>改名或合併人物</h2><p class="small">把兩個人改成同一個名字，就會合併。</p>' + speakers().map(function(x){ return '<label class="fld">' + esc(x.k) + '（' + x.n + ' 句）<input data-ren="' + esc(x.k) + '" value="' + esc(x.k) + '" maxlength="30"></label>'; }).join('') + '<div class="vstack"><button class="btn" data-act="renGo">儲存</button><button class="btn alt" data-act="close">取消</button></div>'); },
   renGo:function(){ if(V.busy){ toast('分析進行中，請稍候'); return; } var m = {}, n = speakers().length; document.querySelectorAll('[data-ren]').forEach(function(i){ m[i.dataset.ren] = i.value.trim() || i.dataset.ren; }); var sp = {}; S.segs.forEach(function(x){ x.spk = m[x.spk]; }); Object.keys(S.spk).forEach(function(k){ var t = m[k] || k; if(!sp[t]) sp[t] = S.spk[k]; }); S.spk = sp; S.target = m[S.target]; if(speakers().length !== n) S.sum = null; save(); closeModal(); renderLive(); },
+  avUnsel:function(){ avSelect(AV.sel); },
   avAsk:function(){
     if(!avOn()) return;
     if(!S.vid){ toast('需要先有 YouTube 影片'); return; } if(PL.mode !== 'yt'){ toast('影片要能在這裡播放才能收集'); return; }
@@ -634,8 +656,10 @@ var ACT = {
   install:function(){ if(window._dp){ window._dp.prompt(); window._dp = null; return; } openModal('<h2>📲 加入主畫面</h2><p>' + (ios ? '用 Safari 開啟，按下方的分享按鈕，再選「加入主畫面」。' : '按瀏覽器右上角的選單，選「安裝應用程式」或「加到主畫面」。') + '</p><div class="vstack"><button class="btn" data-act="close">知道了</button></div>'); }
 };
 document.addEventListener('click', function(ev){
-  var t = ev.target, sp = t.closest('#strip'); if(sp){ var bx = sp.getBoundingClientRect(); seekTo(Math.max(0, (ev.clientX - bx.left) / bx.width) * S.segs[S.segs.length - 1].e); return; } if(t === $('modal')){ ACT.close(); return; } t = t.closest('button,[data-act]'); if(!t) return; var d = t.dataset;
-  if(d.act && ACT[d.act]) ACT[d.act](); else if(d.go) goTab(d.go); else if(d.spk) pickTarget(d.spk); else if(d.seek) seekTo(+d.seek);
+  var t = ev.target, sp = t.closest('#strip'); if(sp){ var bx = sp.getBoundingClientRect(); seekTo(Math.max(0, (ev.clientX - bx.left) / bx.width) * S.segs[S.segs.length - 1].e); return; } if(t === $('modal')){ ACT.close(); return; } if(t.id === 'avFace'){ var fr = t.getBoundingClientRect(), fx = (ev.clientX - fr.left) / fr.width * 340, fy = (ev.clientY - fr.top) / fr.height * 300, ks = fy < 140 ? ['brow', 'frown'] : ['jaw', 'smile', 'down'], n0 = ks.indexOf(AV.sel), ix = fx > 214 ? Math.max(0, Math.min(ks.length - 1, Math.floor((fy - (fy < 140 ? 46 : 158)) / 36))) : (n0 + 1) % ks.length; avSelect(ks[ix]); return; }
+  if(t.id === 'avLane'){ var lr = t.getBoundingClientRect(), t0 = Math.max(0, V.t - 14); if(ev.clientX - lr.left > 34) seekTo(Math.max(0, Math.min(S.segs[S.segs.length - 1].e, t0 + (ev.clientX - lr.left - 34) / (lr.width - 34) * 18))); return; }
+  t = t.closest('button,[data-act]'); if(!t) return; var d = t.dataset;
+  if(d.act && ACT[d.act]) ACT[d.act](); else if(d.go) goTab(d.go); else if(d.av) avSelect(d.av); else if(d.spk) pickTarget(d.spk); else if(d.seek) seekTo(+d.seek);
   else if(d.rm){ var a = d.rm.split('.'), an = S.an[a[0]]; an.tags.splice(+a[1], 1); an.edited = true; S.edits++; save(); redrawStrip(); drawBars(); var el = $('ln-' + a[0]); el.outerHTML = lineHTML(seg(a[0])); nowId = ''; mark(true); drawTally(); }
   else if(d.rmemo){ var an2 = S.an[d.rmemo]; an2.emo = {k:E.CALM, n:0, quote:'', why:''}; an2.edited = true; S.edits++; save(); $('ln-' + d.rmemo).outerHTML = lineHTML(seg(d.rmemo)); nowId = ''; mark(true); redrawStrip(); drawBars(); }
   else if(d.fontsize){ lsSet('fsize', d.fontsize); applyView(); openSettings('view'); }
