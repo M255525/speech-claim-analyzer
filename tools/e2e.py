@@ -1,9 +1,12 @@
 # 端對端測試：AI、YouTube、公告、分享畫面都用假資料，不連外網。
 # 設 MP_DIR（內含 tasks-vision 0.10.21 的 package/、face_landmarker.task、face.png）時，臉部偵測改跑真正的 MediaPipe。
-import json, os, re, subprocess, sys, time
+import json, os, re, subprocess, sys, tempfile, time
 from playwright.sync_api import sync_playwright
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); shots = sys.argv[1] if len(sys.argv) > 1 else None
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8951', '-d', root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
+TMP = tempfile.mkdtemp(); VID, SND, BAD = [os.path.join(TMP, x) for x in ('clip.webm', 'voice.wav', 'bad.mp4')]; open(BAD, 'wb').write(b'x' * 999)
+AU = ['-f', 'lavfi', '-i', "aevalsrc='(0.05+0.3*abs(sin(3*t)))*(0.6*sin(2*PI*150*t)+0.4*sin(2*PI*300*t))':s=48000:d=10"]; FF = ['ffmpeg', '-v', 'error', '-y']
+subprocess.run(FF + (['-loop', '1', '-i', os.environ['MP_DIR'] + '/face.png'] if os.environ.get('MP_DIR') else ['-f', 'lavfi', '-i', 'testsrc=s=320x240']) + AU + ['-t', '10', '-r', '10', '-s', '320x320', '-c:v', 'libvpx', '-c:a', 'libopus', VID], check=True); subprocess.run(FF + AU + [SND], check=True)
 U = 'http://localhost:8951/index.html'; n = 0; errs = []; calls = []
 def ok(c, m):
     global n
@@ -12,7 +15,9 @@ def ok(c, m):
 YT = '''window.YT={Player:function(id,o){var s=this,t=0,st=2;document.getElementById(id).textContent='MOCK';s.getCurrentTime=function(){return window._run&&st===1?(Math.floor((t+(Date.now()-window._run)/1000)*4)/4):t};s.getPlayerState=function(){return st};s.seekTo=function(x){t=x};s.playVideo=function(){st=1};s.pauseVideo=function(){st=2};window._yt=s;setTimeout(o.events.onReady,10)}};setTimeout(onYouTubeIframeAPIReady,10)'''
 def ai(r):
     b = json.loads(r.request.post_data); calls.append((r.request.url, b, r.request.headers)); parts = b['contents'][0]['parts']; p = parts[-1]['text']
-    if 'fileData' in parts[0]:
+    if 'inlineData' in parts[0]:
+        n = len([c for c in calls if 'inlineData' in c[1]['contents'][0]['parts'][0]]); o = {'speakers': [{'id': '講者A', 'desc': '女聲'}], 'segments': [{'t': '0:00.5', 'e': '0:03', 's': '講者A', 'p': 2, 'x': '我很開心，有20個人。'}, {'t': '0:04', 'e': '0:07', 's': '講者A', 'p': 1, 'x': '這是第二句。'}]}
+    elif 'fileData' in parts[0]:
         off = parts[0].get('videoMetadata', {}).get('startOffset', '0s')
         if off == '0s': o = {'speakers': [{'id': '講者A', 'desc': '主持人'}, {'id': '講者B', 'desc': '<img src=x onerror=alert(1)>'}], 'segments': [{'t': '0:01', 'e': '0:03', 's': '講者A', 'x': '請問有幾家店？'}, {'t': '0:04', 'e': '0:08', 's': '講者B', 'p': 3, 'x': '我們有12家店。<b>x</b>'}]}
         else: o = {'speakers': [], 'segments': [{'t': '0:05', 'e': '0:09', 's': '講者B', 'x': '其實是9家，專家都說很好。'}]}
@@ -66,8 +71,8 @@ try:
         # YouTube 同步
         g.uncheck('#optAll'); g.evaluate('_yt.seekTo(5);_yt.playVideo()'); g.wait_for_timeout(500); ok(g.locator('.ln').count() == 2, '跟著 YouTube 出現'); ok(g.locator('.lr.na').count() == 0 and g.evaluate("parseFloat(document.getElementById('b-p').style.width)") > 90 and '語氣強烈' in g.inner_text('#lbNow'), '語氣強度'); g.locator('.tm').nth(1).click(); ok(abs(g.evaluate('_yt.getCurrentTime()') - 4) < .01, '點時間跳轉')
         # 語調、嘴巴、臉部
-        ok('尚未收集' in g.inner_text('#avRel'), '尚未收集'); g.evaluate(SHARE); g.evaluate('window._bad=true'); g.click('text=開始收集'); ok('不會上傳' in g.inner_text('#modalBox'), '收集說明'); g.click('[data-act=avGo]'); g.wait_for_function("avRel.innerText.includes('這個分頁')"); ok(g.evaluate('SCAV.active()') is False and g.evaluate("_st.getTracks().every(t=>t.readyState=='ended')"), '選錯分頁會停止分享')
-        g.evaluate("window._bad=false;_yt.seekTo(0);_yt.pauseVideo();0"); g.click('text=開始收集'); g.click('[data-act=avGo]'); g.wait_for_selector('[data-act=avStop]', timeout=60000); g.wait_for_timeout(600); ok(len(g.evaluate('Object.keys(_tool.S.av)')) == 0, '暫停或廣告時不記錄')
+        ok('開始同步顯示' in g.inner_text('#avRel'), '尚未收集'); g.evaluate(SHARE); g.evaluate('window._bad=true'); g.click('[data-act=avAsk]'); ok('不會上傳' in g.inner_text('#modalBox'), '收集說明'); g.click('[data-act=avGo]'); g.wait_for_function("avRel.innerText.includes('不要選其他分頁')"); ok(g.evaluate('SCAV.active()') is False and g.evaluate("_st.getTracks().every(t=>t.readyState=='ended')"), '選錯分頁會停止分享')
+        g.evaluate("window._bad=false;_yt.seekTo(0);_yt.pauseVideo();0"); g.click('[data-act=avAsk]'); g.click('[data-act=avGo]'); g.wait_for_selector('[data-act=avStop]', timeout=60000); g.wait_for_timeout(600); ok(len(g.evaluate('Object.keys(_tool.S.av)')) == 0, '暫停或廣告時不記錄')
         g.evaluate('window._run=Date.now();_yt.playVideo()'); g.wait_for_timeout(9000); shot('4av'); g.click('[data-act=avStop]'); av = g.evaluate('_tool.S.av'); print('bins', len(av), list(av.items())[6:9]); ok(len(av) > 25 and all(x[0] is not None and x[2] is not None for x in list(av.values())[2:-1]), '收集到聲音與臉部'); ok(all(140 < x[1] < 160 for x in av.values() if x[1]), '音高'); ok(g.evaluate("_st.getTracks().every(t=>t.readyState=='ended')") and g.evaluate('_gdm.preferCurrentTab'), '停止分享')
         ok('avg' and '已收集' in g.inner_text('#avNote'), '收集比例'); g.evaluate('window._run=0;0')
         g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok('偵測到臉' in r, '關聯報告'); ok('店數不同' in r and '他為什麼說謊' not in r and '發言量不足' in r, 'AI 報告'); ok(g.locator('.rep a[href*="t=605s"]').count() > 0, '時間連結')
@@ -78,6 +83,20 @@ try:
         # 貼上逐字稿
         g.click('nav >> text=1 選影片'); g.fill('#paste', '0:01\n大家好。\n0:05\n今天有20個人。'); g.click('text=使用這份逐字稿'); ok(g.evaluate('_tool.S.segs.length') == 2, '貼上')
         g.click('text=貼回 AI 回覆'); g.fill('#aiBox', '好的：{"items":[{"id":"s2","type":"事實","tags":[{"code":"VA_YES","quote":"20個人","why":"有人數"}],"check":""}]}'); g.click('#modalBox >> text=套用'); ok('已套用 1 句' in g.inner_text('#liveMsg'), '貼回')
+        # 上傳檔案
+        W2 = lambda i: g.evaluate(f"parseFloat(document.getElementById('{i}').style.width)"); g.click('nav >> text=1 選影片')
+        def up(f, sel='#panel-source [data-act=pickFile]'):
+            with g.expect_file_chooser() as c: g.click(sel)
+            c.value.set_files(f)
+        up(BAD); g.wait_for_function("srcMsg.innerText.includes('讀不懂')"); ok(True, '壞檔提示'); up(VID); g.wait_for_function("window.fileNote&&fileNote.innerText.includes('語調完成，臉部完成')", timeout=60000)
+        av = g.evaluate('_tool.S.av'); fc = [x for x in av.values() if x[2] is not None]; print('upload bins', len(av), 'face', len(fc), av['6']); ok(len(av) >= 38 and len(fc) > len(av) * (.5 if MP else .9), '整支自動分析'); ok(140 < av['6'][1] < 165, '檔案音高'); ok(not [c for c in calls if 'inlineData' in c[1]['contents'][0]['parts'][0]], '未按讀取前不傳聲音')
+        g.click('[data-act=rawGo]'); g.wait_for_selector('.med'); ok(g.evaluate('_tool.S.src') == 'raw' and g.locator('[data-act=avAsk]').count() == 0, '免逐字稿、免分享'); g.evaluate("document.querySelector('.med').play()"); g.wait_for_timeout(600); g.wait_for_function("parseFloat(document.getElementById('a-vol').style.width)>40"); ok(W2('a-vol') > 10 and W2('a-smile') > 30, f"播放中橫條會動 {W2('a-vol')} {W2('a-smile')}"); shot('5file')
+        g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok('語調與臉部動作報告' in r and '嘴巴張開 ↔ 音量' in r and '逐句標記' not in r, '無逐字稿報告')
+        g.click('nav >> text=1 選影片'); shot('6src'); g.click('[data-act=read]'); g.wait_for_selector('.side'); c0 = [c for c in calls if 'inlineData' in c[1]['contents'][0]['parts'][0]]; ok(len(c0) == 1 and c0[0][1]['contents'][0]['parts'][0]['inlineData']['mimeType'] == 'audio/wav', '只傳聲音'); ok(g.evaluate('_tool.S.segs.length') == 2 and g.evaluate('_tool.S.segs[0].t') == .5 and g.evaluate('Object.keys(_tool.S.av).length') >= 38, '檔案轉文字並保留語調臉部')
+        g.locator('.tm').nth(0).click() if g.locator('.tm').count() else g.evaluate("document.querySelector('.med').play()"); g.wait_for_timeout(1200); ok(g.locator('.ln.now').count() == 1, '跟著檔案出現'); g.evaluate("document.querySelector('.med').pause()"); g.click('nav >> text=3 報告'); ok('clip.webm' in g.inner_text('.rep'), '報告檔名')
+        g.click('nav >> text=2 即時分析'); g.reload(); g.wait_for_selector('#trans [data-act=pickFile]'); ok(g.evaluate('Object.keys(_tool.S.av).length') >= 38, '重新整理保留數值'); up(VID, '#trans [data-act=pickFile]'); g.wait_for_selector('.med'); ok(g.evaluate('_tool.S.segs.length') == 2, '重選同檔保留分析')
+        g.click('nav >> text=1 選影片'); up(SND); g.wait_for_function("fileNote.innerText.includes('語調完成，聲音檔沒有畫面')"); ok(g.evaluate('_tool.S.segs.length') == 0, '換檔清空'); g.click('[data-act=rawGo]'); g.wait_for_selector('audio.med'); g.evaluate("document.querySelector('.med').play()"); g.wait_for_function("parseFloat(document.getElementById('a-vol').style.width)>40"); g.wait_for_function("parseFloat(document.getElementById('a-vol').style.width)<25"); ok(True, '聲音檔橫條起伏'); ok(g.locator('#avPick').count() == 0, '聲音檔不選臉'); shot('7audio')
+        g.click('nav >> text=1 選影片'); g.fill('#paste', '0:01\n大家好。\n0:05\n今天有20個人。'); g.click('text=使用這份逐字稿'); ok(g.evaluate('_tool.S.segs.length') == 2 and g.locator('.med').count() == 1, '檔案搭配貼上的逐字稿')
         # 設定
         g.click('text=⚙ 常用設定'); g.locator('summary', has_text='顯示').click(); g.click('text=大字 >> nth=-1'); ok(g.evaluate("document.documentElement.dataset.fsize") == 'xl', '大字'); 
         if not g.locator('[data-sec=data]').get_attribute('open') is not None: g.locator('summary', has_text='資料').click()

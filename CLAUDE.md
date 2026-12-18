@@ -19,6 +19,9 @@
 - **即時心理指標（live bar）**：`E.live()` 取鎖定人物最近 30 秒的話，每 8 秒影響減半。情緒＝用詞（`an[id].emo`：愉快／緊張／生氣／難過／驚訝／平穩，n 1～3，引文要在原句內）；語氣強度＝逐字稿的 `p`（0～3，只有 AI 讀影片才有）。一律稱「說出口的情緒」，**不寫成內心狀態，不和說謊連結**。
 - **語調、嘴巴、臉部（`av.js`，使用者 2026-12-18 要求加入）**：使用者按「開始收集」→ `getDisplayMedia`（這個分頁＋分頁音訊）→ `CropTarget` 裁到 `#screen` → MediaPipe Face Landmarker 0.10.21 blendshapes＋WebAudio 音量／音高。每 0.25 秒一組 `S.av[bin]=[vol,f0,jaw,smile,down,frown,brow]`，只在 YouTube 時間前進時記錄（廣告不記）。數值和本人基準比（`base()`／`lev()`），關聯用 Pearson（`relate()`）。**只叫「動作」，不判定情緒、不辨識身分、不存影像**。MediaPipe 1.x 會回傳使用統計，不要升級。範例用 `fake()` 模擬並標明。
 
+- **上傳檔案**：`FILE`（記憶體，不存瀏覽器；`S.file` 只存檔名、大小、長度）。`A.decode()` 轉 16 kHz 單聲道 → `A.voice()` 一次算完整支語調；影片另用背景 4 倍速 `scanFace()` 掃臉，播放時改由主播放器即時偵測。轉文字每 300 秒切成 WAV 以 inlineData 傳 Gemini（**只傳聲音**）。`S.src='raw'`＝沒有逐字稿，依停頓切段，只出語調與臉部報告。播放器用 `PL.yt` 介面包裝 `<video>/<audio>`（`PL.mode='file'`）。
+- 即時橫條：播放中用 `AV.now`（這一刻的數值），資料少於 20 筆時 `base(…, true)` 先用一般範圍，避免停在 0。
+
 ## 標準五件套
 跑馬燈（每秒 90px、最短 10 秒）、⚙ 常用設定、首訪警語、`manual.html`（改 `tools/manual_body.html` 再組合，`{{CREATOR}}` 換成創作者區塊）、PWA＋訪客計數（`m255525.speechclaimanalyzer`）。改版要把 `service-worker.js` 的 `CACHE_NAME` 尾數 +1。
 

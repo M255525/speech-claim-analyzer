@@ -29,5 +29,8 @@ eq(E.cleanAi({ tags: [], emo: { k: '緊張', n: 2, quote: '沒說過' } }, '我�
   const r = A.relate(N, sg, () => 0, () => 0); ok(r[0].ok && r[0].r > .95, 'sync'); ok(!r[3].ok); eq(r[3].why, '資料不足'); ok(A.sync(N, 10) > .9); eq(A.sync({}, 10), null);
   const bs = A.base(N, sg); ok(bs.got > 90 && bs.face === bs.got); eq(A.lev(bs, 'vol', 0), 0); eq(A.lev(bs, 'vol', 100), 1); eq(A.lev(bs, 'brow', 10), null); eq(A.base({}, sg).r.vol, null); eq(A.at({}, 3).any, false);
   for (const f of [90, 130, 220, 350]) { const x = Float32Array.from({ length: 4096 }, (_, i) => .2 * Math.sin(2 * Math.PI * f * i / 48000) + .1 * Math.sin(4 * Math.PI * f * i / 48000)), p = A.pitch(x, 48000); ok(Math.abs(p - f) / f < .04, f + ' ' + p); } eq(A.pitch(new Float32Array(4096), 48000), null);
-  eq(A.pearson([[1, 1], [1, 2], [1, 3]]), null); }
+  eq(A.pearson([[1, 1], [1, 2], [1, 3]]), null);
+  const few = A.base({}, sg, true); ok(A.lev(few, 'vol', 60) > .5 && A.lev(few, 'jaw', 30) > .5, '資料少時橫條仍會動');
+  const pcm = new Float32Array(16000 * 12); for (let i = 0; i < pcm.length; i++) { const s = i / 16000; if (s % 4 < 2.5) pcm[i] = .3 * Math.sin(2 * Math.PI * 180 * s); } const va = {}; ok(await A.voice(pcm, 16000, (b, v, p) => { va[b] = [Math.round(v), p && Math.round(p), null, null, null, null, null]; }, () => true)); ok(Math.abs(va[4][1] - 180) < 6 && va[4][0] > 70 && va[13][0] < 20, JSON.stringify([va[4], va[13]]));
+  const sp = A.splitVoice(va, 12); eq(sp.length, 3); ok(Math.abs(sp[1].t - 4) < .5 && Math.abs(sp[1].e - 6.5) < .6, JSON.stringify(sp)); const w = new DataView(A.wav(pcm, 16000, 2, 4)); eq(w.byteLength, 44 + 64000); eq(w.getUint32(24, true), 16000); }
 console.log('ok', n); for (const x of me) console.log(x.id, E.fmt(x.t), an[x.id].type, an[x.id].tags.map(t => E.CODES[t.code].name + '「' + t.quote + '」').join(' ')); console.log(st);

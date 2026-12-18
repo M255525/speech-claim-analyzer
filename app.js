@@ -17,10 +17,10 @@ var COUNTER = 'https://visitor-badge.laobi.icu/badge?page_id=m255525.speechclaim
 var standalone = window.matchMedia && matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 var ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
 var TABS = [['source', '1 選影片'], ['live', '2 即時分析'], ['report', '3 報告'], ['about', '學理與限制']];
-var SRC = {ai:'AI 讀取 YouTube', paste:'貼上的逐字稿', sample:'虛構範例'};
+var SRC = {ai:'AI 讀取 YouTube', file:'AI 讀取上傳的檔案', raw:'沒有逐字稿，只分析聲音與臉部', paste:'貼上的逐字稿', sample:'虛構範例'};
 
 /* ---------- 資料 ---------- */
-function blank(){ return {vid:'', url:'', title:'', range:['', ''], src:'', segs:[], spk:{}, target:'', an:{}, sum:null, edits:0, model:'', av:{}, avVid:''}; }
+function blank(){ return {vid:'', url:'', title:'', range:['', ''], src:'', segs:[], spk:{}, target:'', an:{}, sum:null, edits:0, model:'', av:{}, avVid:'', file:null}; }
 function normState(s){
   var b = blank(); s = s && typeof s === 'object' ? s : {};
   ['url', 'title', 'target', 'model'].forEach(function(k){ b[k] = String(s[k] || '').slice(0, 300); });
@@ -32,7 +32,8 @@ function normState(s){
     var a = s.an && s.an[x.id]; if(!a || !Array.isArray(a.tags)){ b.an[x.id] = E.ruleAnalyze(x.text); return; }
     var c = E.cleanAi(a, x.text); c.src = a.src === 'ai' ? 'ai' : 'rule'; c.edited = !!a.edited; delete c.dropped; b.an[x.id] = c;
   });
-  b.av = A.norm(s.av); b.avVid = String(s.avVid || '').slice(0, 20);
+  b.av = A.norm(s.av); b.avVid = String(s.avVid || '').slice(0, 260);
+  if(s.file && typeof s.file === 'object' && s.file.name) b.file = {name:String(s.file.name).slice(0, 200), size:Math.max(0, +s.file.size || 0), dur:Math.max(0, +s.file.dur || 0), kind:s.file.kind === 'audio' ? 'audio' : 'video'};
   if(s.sum){ b.sum = E.cleanSummary(s.sum, b.segs); b.sum.demo = !!s.sum.demo; }
   if(b.src === 'sample' && !Object.keys(b.av).length) b.av = A.fake(b.segs, function(x){ return E.emoV(b.an[x.id].emo); }); // 舊版存的範例補上模擬數值
   if(!b.segs.some(function(x){ return x.spk === b.target; })) b.target = mainSpk(b.segs);
@@ -49,21 +50,25 @@ function seg(id){ return S.segs.filter(function(x){ return x.id === id; })[0]; }
 function setSegs(segs, o){
   S.segs = segs; S.an = {}; segs.forEach(function(x){ S.an[x.id] = E.ruleAnalyze(x.text); });
   S.spk = o.spk || {}; S.src = o.src; S.title = o.title || ''; S.target = o.target || mainSpk(segs); S.sum = o.sum || null; S.edits = 0; S.model = o.model || '';
-  if(S.src === 'sample'){ S.av = A.fake(segs, segV); S.avVid = 'sample'; } else if(!S.vid || S.avVid !== S.vid){ S.av = {}; S.avVid = ''; }
+  if(S.src === 'sample'){ S.av = A.fake(segs, segV); S.avVid = 'sample'; } else if(!mediaKey() || S.avVid !== mediaKey()){ S.av = {}; S.avVid = ''; }
   V.t = 0; save();
 }
+function mediaKey(){ return S.file ? 'file:' + S.file.name + ':' + S.file.size : S.vid; }
+function isRaw(){ return S.src === 'raw'; }
 function segV(x){ return E.emoV(S.an[x.id].emo); }
 function segN(x){ return S.an[x.id].emo.n; }
 
 /* ---------- 分頁 1：來源 ---------- */
 function sourceHTML(){
   var c = window.TOOL_AI.cfg(), g = c.provider === 'gemini' && c.key;
-  return '<div class="card"><h3>貼上 YouTube 網址</h3><label class="fld">影片網址<input id="url" type="url" inputmode="url" value="' + esc(S.url) + '" placeholder="https://www.youtube.com/watch?v=…"></label>' + (S.segs.length || S.url ? '<div class="btns"><button class="btn alt danger" data-act="clear">清除內容</button></div>' : '') + '</div>' +
-    '<div class="two"><div class="card"><h3>讓 AI 讀影片</h3><p>由 Gemini（Google 的 AI）聽影片，自動分出誰在說話、每句的時間。影片必須是<b>公開</b>的，不公開或私人影片讀不到。</p>' +
-      '<div class="rng"><label class="fld">從哪裡開始<input id="r0" value="' + esc(S.range[0]) + '" placeholder="0:00" autocomplete="off"></label><label class="fld">到哪裡結束<input id="r1" value="' + esc(S.range[1]) + '" placeholder="整支影片" autocomplete="off"></label></div>' +
-      '<p class="small">超過 10 分鐘的影片，建議填結束時間，工具會每 10 分鐘分段讀取，比較不會漏句。</p>' +
+  var f = S.file;
+  return '<div class="two"><div class="card"><h3>貼上 YouTube 網址</h3><label class="fld">影片網址<input id="url" type="url" inputmode="url" value="' + esc(S.url) + '" placeholder="https://www.youtube.com/watch?v=…"></label>' + (S.segs.length || S.url || f ? '<div class="btns"><button class="btn alt danger" data-act="clear">清除內容</button></div>' : '') + '</div>' +
+    '<div class="card" id="drop"><h3>或上傳影片、聲音</h3><p>支援 MP4、WebM、MP3、M4A、WAV 等。檔案留在你的電腦，語調和臉部會自動分析，<b>不用分享畫面</b>。</p><div class="btns"><button class="btn" data-act="pickFile">' + (f ? '換一個檔案' : '選擇檔案') + '</button>' + (f ? '<button class="btn alt" data-act="rawGo">不轉文字，直接看語調與臉部</button>' : '') + '</div><p class="small" id="fileNote"></p></div></div>' +
+    '<div class="two"><div class="card"><h3>讓 AI 轉成逐字稿</h3><p>由 Gemini（Google 的 AI）聽內容，自動分出誰在說話、每句的時間。' + (f ? '只會把<b>聲音</b>傳給 Gemini，不會傳畫面。' : 'YouTube 影片必須是<b>公開</b>的，不公開或私人影片讀不到。') + '</p>' +
+      '<div class="rng"><label class="fld">從哪裡開始<input id="r0" value="' + esc(S.range[0]) + '" placeholder="0:00" autocomplete="off"></label><label class="fld">到哪裡結束<input id="r1" value="' + esc(S.range[1]) + '" placeholder="全部" autocomplete="off"></label></div>' +
+      '<p class="small">' + (f ? '不填就是整個檔案，工具會每 5 分鐘分段讀取。' : '超過 10 分鐘的影片，建議填結束時間，工具會每 10 分鐘分段讀取，比較不會漏句。') + '</p>' +
       '<p class="small">金鑰：' + (g ? '已設定（' + esc(window.TOOL_AI.status()) + '）' : '尚未設定 Gemini 金鑰。') + ' <button class="linkbtn" data-act="aiset">' + (g ? '更改' : '前往設定') + '</button></p>' +
-      '<div class="btns"><button class="btn" data-act="read"' + (V.busy ? ' disabled' : '') + '>開始讀取影片</button>' + (V.busy ? '<button class="btn alt" data-act="stop">停止</button>' : '') + '</div></div>' +
+      '<div class="btns"><button class="btn" data-act="read"' + (V.busy ? ' disabled' : '') + '>' + (f ? '開始讀取檔案' : '開始讀取影片') + '</button>' + (V.busy ? '<button class="btn alt" data-act="stop">停止</button>' : '') + '</div></div>' +
     '<div class="card"><h3>或貼上逐字稿</h3><p>不用金鑰。可貼 YouTube「顯示轉錄稿」的內容、字幕檔（SRT、VTT），或含「姓名：」的文字。</p><label class="fld">逐字稿<textarea id="paste" rows="6" placeholder="0:05 主持人：歡迎來到今天的節目。&#10;0:09 王先生：大家好。"></textarea></label>' +
       '<div class="btns"><button class="btn" data-act="paste">使用這份逐字稿</button><button class="btn alt" data-act="copyTrans">複製提示詞給 Gemini</button></div><p class="small">沒有金鑰時，可以把提示詞貼到 Gemini 網頁版，再把它的回覆整段貼回上面。</p></div></div>' +
     '<div id="srcMsg">' + msgHTML() + '</div>' +
@@ -75,21 +80,24 @@ function say(m, bad){ V.msg = m; V.bad = !!bad; ['srcMsg', 'liveMsg'].forEach(fu
 /* ---------- Gemini 讀 YouTube ---------- */
 var ctl = null;
 async function readVideo(){
-  readForm(); var c = window.TOOL_AI.cfg();
-  if(!S.vid){ say('請先貼上正確的 YouTube 影片網址。', true); $('url').focus(); return; }
-  if(c.provider !== 'gemini' || !c.key){ say('讀取 YouTube 需要 Gemini 金鑰。請按「前往設定」，AI 服務選 Gemini 並填入金鑰；或改用右邊的貼上逐字稿。', true); return; }
+  readForm(); var c = window.TOOL_AI.cfg(), fl = S.file;
+  if(fl && !FILE){ say('請重新選擇檔案「' + fl.name + '」。檔案不會存在瀏覽器裡，重新整理後要再選一次。', true); return; }
+  if(!fl && !S.vid){ say('請先貼上正確的 YouTube 影片網址，或上傳影片、聲音。', true); $('url').focus(); return; }
+  if(c.provider !== 'gemini' || !c.key){ say('轉成逐字稿需要 Gemini 金鑰。請按「前往設定」，AI 服務選 Gemini 並填入金鑰；或改用右邊的貼上逐字稿。', true); return; }
   var from = S.range[0] ? E.parseTime(S.range[0]) : 0, to = S.range[1] ? E.parseTime(S.range[1]) : NaN;
   if(!isFinite(from) || (S.range[1] && !(to > from))){ say('時間格式看不懂，請用「分:秒」，例如 12:30，而且結束要晚於開始。', true); return; }
   if(S.segs.length && S.src !== 'sample' && !window.confirm('重新讀取會取代目前的逐字稿和標記，要繼續嗎？')) return;
+  if(fl){ if(!isFinite(to) || to > fl.dur) to = fl.dur; if(from >= to){ say('開始時間超過檔案長度。', true); return; } }
   V.busy = true; ctl = new AbortController(); render();
-  var all = [], spk = {}, pos = from, err = '', cut = false, vid = S.vid, model = window.TOOL_AI.geminiModelFix((c.modelCustom || '').trim() || c.model || window.TOOL_AI.PROVIDERS.gemini.models[0][0]);
+  var all = [], spk = {}, pos = from, err = '', cut = false, vid = S.vid, STEP = fl ? 300 : 600, pcm = null, model = window.TOOL_AI.geminiModelFix((c.modelCustom || '').trim() || c.model || window.TOOL_AI.PROVIDERS.gemini.models[0][0]);
   try{
-    for(var i = 0; i < 60; i++){
-      var end = isFinite(to) ? Math.min(pos + 600, to) : NaN, whole = !pos && !isFinite(end);
-      say('正在讀取' + (whole ? '整支影片' : ' ' + E.fmt(pos) + '–' + (isFinite(end) ? E.fmt(end) : '結尾')) + '，可能要幾分鐘，請不要關閉頁面…' + (all.length ? '（已完成 ' + all.length + ' 句）' : ''));
+    if(fl){ say('正在取出聲音…'); pcm = await filePcm(); }
+    for(var i = 0; i < 90; i++){
+      var end = isFinite(to) ? Math.min(pos + STEP, to) : NaN, whole = !pos && !isFinite(end);
+      say('正在讀取' + (fl ? '聲音 ' : '') + (whole ? '整支影片' : ' ' + E.fmt(pos) + '–' + (isFinite(end) ? E.fmt(end) : '結尾')) + '，可能要幾分鐘，請不要關閉頁面…' + (all.length ? '（已完成 ' + all.length + ' 句）' : ''));
       var known = Object.keys(spk).map(function(k){ return k + '（' + spk[k] + '）'; }).join('、');
-      var txt = await geminiVideo(c.key, model, vid, pos, end, E.transcribePrompt({range:whole ? '' : E.fmt(pos) + ' 到 ' + (isFinite(end) ? E.fmt(end) : '結尾'), known:known}), ctl.signal);
-      var j = E.salvage(txt, 'segments'), items = E.fixOffset(j.items, pos);
+      var txt = fl ? await geminiAudio(c.key, model, A.wav(pcm, 16000, pos, end), E.transcribePrompt({clip:true, known:known}), ctl.signal) : await geminiVideo(c.key, model, vid, pos, end, E.transcribePrompt({range:whole ? '' : E.fmt(pos) + ' 到 ' + (isFinite(end) ? E.fmt(end) : '結尾'), known:known}), ctl.signal);
+      var j = E.salvage(txt, 'segments'), items = fl ? shift(j.items, pos, end) : E.fixOffset(j.items, pos);
       if(j.obj && Array.isArray(j.obj.speakers)) j.obj.speakers.forEach(function(x){ if(x && x.id && !spk[x.id]) spk[String(x.id)] = String(x.desc || '').slice(0, 60); });
       items.forEach(function(x){ if(x && x.s && spk[x.s] == null) spk[x.s] = ''; });
       all = all.concat(items);
@@ -100,21 +108,89 @@ async function readVideo(){
   }catch(e){ err = e.name === 'AbortError' ? '已停止' : e.message; }
   V.busy = false;
   var segs = E.normSegs(all);
-  if(!segs.length){ render(); say(err ? '讀取失敗：' + err : '沒有讀到任何說話內容。請確認影片是公開的，而且有人說話。', true); return; }
-  setSegs(segs, {src:'ai', spk:spk, model:model}); goTab('live', true);
+  if(!segs.length){ render(); say(err ? '讀取失敗：' + err : '沒有讀到任何說話內容。' + (fl ? '請確認檔案裡有人說話。' : '請確認影片是公開的，而且有人說話。'), true); return; }
+  setSegs(segs, {src:fl ? 'file' : 'ai', spk:spk, model:model}); goTab('live', true);
   say((err ? '讀取中斷（' + err + '），先保留已完成的 ' : '讀取完成，共 ') + segs.length + ' 句。' + (cut ? '有些段落回覆不完整，可能漏句。' : '') + '請確認鎖定的人物是否正確，再按「AI 深入分析」。', !!err || cut);
 }
+function shift(items, start, end){ return items.filter(function(x){ return x && isFinite(E.parseTime(x.t)); }).map(function(x){ var o = {}; Object.keys(x).forEach(function(k){ o[k] = x[k]; }); o.t = Math.min(end, E.parseTime(x.t) + start); var e = E.parseTime(x.e); if(isFinite(e)) o.e = Math.min(end, e + start); return o; }); }
+async function geminiAudio(key, model, buf, prompt, signal){
+  var b64 = await new Promise(function(ok, no){ var r = new FileReader(); r.onload = function(){ ok(r.result.split(',')[1]); }; r.onerror = function(){ no(new Error('聲音轉換失敗')); }; r.readAsDataURL(new Blob([buf], {type:'audio/wav'})); });
+  var r = await post('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {'content-type':'application/json', 'x-goog-api-key':key}, {contents:[{role:'user', parts:[{inlineData:{mimeType:'audio/wav', data:b64}}, {text:prompt}]}], generationConfig:{responseMimeType:'application/json', maxOutputTokens:65536}}, signal);
+  if(!r.ok) throw new Error(friendly(r)); return gemText(r.j);
+}
+function gemText(j){ var cd = j.candidates && j.candidates[0], t = ((cd && cd.content && cd.content.parts) || []).filter(function(p){ return !p.thought; }).map(function(p){ return p.text || ''; }).join(''); if(!t) throw new Error('AI 沒有回傳內容' + (cd && cd.finishReason ? '（' + cd.finishReason + '）' : '')); return t; }
+
+/* ---------- 上傳的檔案：留在記憶體，不存進瀏覽器 ---------- */
+var FILE = null;
+function dropFile(){ if(!FILE) return; var f = FILE; FILE = null; if(f.sv){ f.sv.pause(); f.sv.removeAttribute('src'); } clearInterval(f.tm); URL.revokeObjectURL(f.url); }
+async function filePcm(){ var f = FILE; if(!f) throw new Error('請重新選擇檔案'); if(!f.pcm) f.pcm = A.decode(f.file).catch(function(){ f.pcm = null; throw new Error('這個檔案沒有可讀取的聲音，或格式不支援'); }); return f.pcm; }
+function pickFile(){ var i = document.createElement('input'); i.type = 'file'; i.accept = 'video/*,audio/*,.m4a,.mkv'; i.id = 'mediaFile'; i.hidden = true; document.body.appendChild(i); i.addEventListener('change', function(){ if(i.files[0]) useFile(i.files[0]); i.remove(); }); i.click(); }
+async function useFile(file){
+  if(V.busy){ toast('讀取進行中，請先停止'); return; }
+  if(file.size > 1.5e9){ say('檔案超過 1.5 GB，瀏覽器可能無法處理。請先剪短或壓縮。', true); return; }
+  var url = URL.createObjectURL(file), key = 'file:' + file.name.slice(0, 200) + ':' + file.size, m = document.createElement('video'); m.preload = 'metadata'; m.muted = true;
+  var ok = await new Promise(function(r){ m.onloadedmetadata = function(){ r(true); }; m.onerror = function(){ r(false); }; setTimeout(function(){ r(false); }, 20000); m.src = url; });
+  if(!ok){ URL.revokeObjectURL(url); say('瀏覽器讀不懂這個檔案，請轉成 MP4、WebM、MP3 或 WAV。', true); return; }
+  var dur = m.duration; if(!isFinite(dur)){ dur = await new Promise(function(r){ m.ondurationchange = function(){ if(isFinite(m.duration)) r(m.duration); }; m.currentTime = 1e7; setTimeout(function(){ r(0); }, 5000); }); }
+  var kind = m.videoWidth ? 'video' : 'audio', same = mediaKey() === key; m.removeAttribute('src');
+  if(!dur){ URL.revokeObjectURL(url); say('讀不到檔案長度，請轉檔後再試。', true); return; }
+  if(dur > 4 * 3600){ URL.revokeObjectURL(url); say('檔案超過 4 小時，請先剪短。', true); return; }
+  if(!same && S.segs.length && S.src !== 'sample' && !window.confirm('換檔案會取代目前的影片、逐字稿和標記，要繼續嗎？')){ URL.revokeObjectURL(url); return; }
+  if(A.active()) A.stop(); dropFile(); if(!same){ S = blank(); V.t = 0; }
+  S.file = {name:file.name.slice(0, 200), size:file.size, dur:dur, kind:kind}; S.avVid = key; FILE = {file:file, url:url, voice:0, scan:kind === 'video' ? 0 : 1, kind:kind, dur:dur}; AV.err = ''; AV.lm = null; V.msg = ''; save();
+  if($('url')) $('url').value = '';
+  if(V.tab === 'live' && S.segs.length) render(); else goTab('source', true);
+  prepFile();
+}
+function setBin(b, i, v){ var a = S.av[b] || (S.av[b] = [null, null, null, null, null, null, null]); a[i] = v === null || v === undefined ? null : Math.round(v); }
+function hasFace(b){ var a = S.av[b]; return !!(a && a[2] !== null); }
+async function prepFile(){
+  var f = FILE, owner = S; note();
+  f.ready = (async function(){
+    var N = Math.floor(f.dur * A.HZ), have = 0; for(var b = 0; b <= N; b++) if(S.av[b] && S.av[b][0] !== null) have++;
+    if(have < N * .95){ var pcm = await filePcm(); if(FILE !== f) return; await A.voice(pcm, 16000, function(b, v, p){ setBin(b, 0, v); setBin(b, 1, p); }, function(){ return FILE === f && S === owner; }, function(p){ f.voice = p; note(); }); }
+    if(FILE === f){ f.voice = 1; AV.dirty = true; save(); note(); if(V.tab === 'live') drawAv(); }
+  })().catch(function(e){ if(FILE === f){ f.voice = -1; note(); } });
+  if(f.kind === 'video') scanFace(f, owner); await f.ready;
+}
+// 背景用 4 倍速先看完整支影片；主畫面播放時先讓給即時偵測
+async function scanFace(f, owner){
+  var face; try{ face = await A.loadFace(); }catch(e){ if(FILE === f){ f.scan = -1; AV.err = '臉部偵測元件載入失敗，請檢查網路後重新選擇檔案。'; note(); } return; }
+  if(FILE !== f) return; f.face = face; var v = f.sv = document.createElement('video'), N = Math.floor(f.dur * A.HZ), last = -1; v.muted = true; v.playsInline = true; v.src = f.url; v.playbackRate = 4; clearInterval(f.tm); var tick = 0;
+  function next(b){ while(b <= N && f.seen[b]) b++; return b; } f.seen = {}; for(var i = 0; i <= N; i++) if(hasFace(i)) f.seen[i] = 1;
+  f.tm = setInterval(function(){
+    if(FILE !== f || S !== owner){ clearInterval(f.tm); v.pause(); return; }
+    if(PL.mode === 'file' && PL.yt && PL.yt.getPlayerState() === 1){ if(!v.paused) v.pause(); return; }
+    var b = Math.round(v.currentTime * A.HZ), nx = next(Math.max(0, f.pos || 0)); f.scan = Math.min(1, nx / Math.max(1, N - 1));
+    if(nx >= N - 1 || v.ended){ clearInterval(f.tm); v.pause(); f.scan = 1; AV.dirty = true; save(); note(); if(V.tab === 'live') drawAv(); return; }
+    if(nx - b > 8 && !v.seeking){ v.currentTime = nx / A.HZ; return; }
+    if(v.paused && !v.seeking) v.play().catch(function(){});
+    if(v.readyState >= 2 && !v.seeking && b !== last){ var gap = last >= 0 && b > last ? b - last : 1; last = b; f.pos = b; f.seen[b] = 1;
+      if(gap > 2 && gap < 12 && v.playbackRate > 1) v.playbackRate = Math.max(1, v.playbackRate * .7); // 電腦較慢就自動放慢，避免漏格
+      try{ var r = A.look(face, v, AV.pick); putFace(b, r.face); for(var z = 1; z <= 2 && z < Math.max(2, gap + 1) && b - z >= 0; z++) if(!f.seen[b - z]){ f.seen[b - z] = 1; putFace(b - z, r.face); } }catch(e){} }
+    if(++tick % 40 === 0){ AV.dirty = true; note(); if(V.tab === 'live') drawAv(); } if(tick % 400 === 0) save();
+  }, 40);
+}
+function putFace(b, f){ ['jaw', 'smile', 'down', 'frown', 'brow'].forEach(function(k, i){ setBin(b, i + 2, f ? f[k] : null); }); }
+function fileState(){
+  if(!S.file) return ''; if(!FILE) return '檔案不會存在瀏覽器裡，要播放請重新選擇。';
+  var a = FILE.voice < 0 ? '沒有可分析的聲音' : FILE.voice >= 1 ? '語調完成' : '語調 ' + Math.round(FILE.voice * 100) + '%'; return a + (FILE.kind === 'audio' ? '，聲音檔沒有畫面' : FILE.scan < 0 ? '，臉部元件載入失敗' : FILE.scan >= 1 ? '，臉部完成' : '，臉部 ' + Math.round(FILE.scan * 100) + '%');
+}
+function note(){ if($('fileNote')) $('fileNote').textContent = S.file ? S.file.name + '（' + E.fmt(S.file.dur) + '）｜' + fileState() : '也可以把檔案拖曳到這裡。'; if($('avNote') && S.file) $('avNote').textContent = fileState(); }
+async function rawGo(){
+  if(!FILE){ say('請先選擇檔案。', true); return; } if(S.segs.length && !isRaw() && S.src !== 'sample' && !window.confirm('這會取代目前的逐字稿和標記，要繼續嗎？')) return;
+  var f = FILE; say('正在分析語調…'); await f.ready; if(FILE !== f) return;
+  var p = A.splitVoice(S.av, f.dur).map(function(x){ return {t:x.t, e:x.e, spk:'全部聲音', text:'（未轉文字）'}; }); if(!p.length) p = [{t:.05, e:f.dur, spk:'全部聲音', text:'（未轉文字）'}];
+  setSegs(E.normSegs(p), {src:'raw'}); goTab('live', true); say('目前只有語調與臉部。需要逐句分析時，請回到「選影片」轉成逐字稿。');
+}
+
 async function geminiVideo(key, model, vid, from, to, prompt, signal){
   var B = 'https://generativelanguage.googleapis.com/v1beta/', H = {'content-type':'application/json', 'x-goog-api-key':key}, yt = 'https://www.youtube.com/watch?v=' + vid;
   var part = {fileData:{fileUri:yt}}, clip = from > 0 || isFinite(to);
   if(clip){ part.videoMetadata = {startOffset:Math.floor(from) + 's'}; if(isFinite(to)) part.videoMetadata.endOffset = Math.ceil(to) + 's'; }
   var bodyA = {contents:[{role:'user', parts:[part, {text:prompt}]}], generationConfig:{responseMimeType:'application/json', mediaResolution:'MEDIA_RESOLUTION_LOW', maxOutputTokens:65536}};
   var r = await post(B + 'models/' + encodeURIComponent(model) + ':generateContent', H, bodyA, signal);
-  if(r.ok){
-    var cd = r.j.candidates && r.j.candidates[0], t = ((cd && cd.content && cd.content.parts) || []).filter(function(p){ return !p.thought; }).map(function(p){ return p.text || ''; }).join('');
-    if(!t) throw new Error('AI 沒有回傳內容' + (cd && cd.finishReason ? '（' + cd.finishReason + '）' : ''));
-    return t;
-  }
+  if(r.ok) return gemText(r.j);
   // 新版介面備援（官方文件的 YouTube 範例寫法）
   if(r.status === 400 || r.status === 404){
     var v = {type:'video', uri:yt}; if(clip && isFinite(to)) v.processing = {type:'static', start_offset:Math.floor(from), end_offset:Math.ceil(to)};
@@ -144,7 +220,7 @@ async function post(url, headers, body, signal){
 /* ---------- AI 逐句分析與整段比對 ---------- */
 function tgtName(){ return S.target; }
 async function aiAnalyze(){
-  if(V.busy) return; var me = mine(); if(!me.length) return;
+  if(V.busy) return; var me = mine(); if(!me.length) return; if(isRaw()){ say('需要先有逐字稿，才能分析說話內容。請回到「選影片」轉成逐字稿。', true); return; }
   if(!window.TOOL_AI.ready()){ say('還沒有設定 AI 金鑰。可以到 ⚙ 設定，或按「複製提示詞」貼到任何 AI，再貼回結果。現在顯示的是規則標記。', true); return; }
   V.busy = true; var owner = S, who = S.target, todo = me.filter(function(x){ return !S.an[x.id].edited; }), done = 0, drop = 0, err = ''; renderLive();
   try{
@@ -232,7 +308,7 @@ function drawBars(){
   $('b-p').style.width = (r.p || 0) * 100 + '%'; $('b-p').closest('.lr').classList.toggle('na', !hasVoice);
   E.KINDS.forEach(function(k, i){ $('b-e' + i).style.width = r.emo[k] * 100 + '%'; }); LB.forEach(function(x){ $('b-' + x[0]).style.width = r.bars[x[0]] * 100 + '%'; });
   var top = E.KINDS.slice().sort(function(a, b){ return r.emo[b] - r.emo[a]; })[0], s;
-  if(!(V.t > 0)) s = '播放後開始變化'; else if(r.w < .25) s = S.target + '：目前沒有發言';
+  if(isRaw()) s = '未轉文字，沒有用詞指標'; else if(!(V.t > 0)) s = '播放後開始變化'; else if(r.w < .25) s = S.target + '：目前沒有發言';
   else s = S.target + '：' + (r.emo[top] > .15 ? '用詞表達' + top : '用詞平穩') + (r.p != null ? '，語氣' + E.POWER[Math.round(r.p * 3)] : '');
   if($('lbNow').textContent !== s) $('lbNow').textContent = s; moveHead();
 }
@@ -253,11 +329,11 @@ function onTime(t){
 var AV = {lm:null, lt:0, ar:1, n:0, err:'', bs:null, dirty:false, acc:{}, sv:0, pick:'big', audio:true};
 var AVG = [['語調', [['vol', '音量'], ['f0', '音高'], ['swing', '語調起伏']]], ['嘴巴', [['jaw', '張開'], ['smile', '嘴角上揚'], ['down', '嘴角下垂']]], ['臉部', [['frown', '皺眉'], ['brow', '挑眉']]]];
 function hasAv(){ return Object.keys(S.av).length > 0; }
-function avBase(){ if(!AV.bs || AV.dirty){ AV.bs = A.base(S.av, mine()); AV.dirty = false; } return AV.bs; }
+function avBase(){ if(!AV.bs || AV.dirty){ AV.bs = A.base(S.av, mine(), true); AV.dirty = false; AV.bt = Date.now(); } return AV.bs; }
 function buildAv(){
-  var b = $('av'); if(!b) return; AV.dirty = true; var on = A.active(), smp = S.src === 'sample';
+  var b = $('av'); if(!b) return; AV.dirty = true; var on = A.active(), smp = S.src === 'sample', fl = !!S.file, sel = '<label class="small">看哪張臉 <select id="avPick"><option value="big">最大的</option><option value="left">最左邊</option><option value="right">最右邊</option></select></label>';
   b.innerHTML = '<div class="avh"><b>語調・嘴巴・臉部</b><span id="avNote" class="small"></span><span class="grow"></span>' +
-    (smp ? '' : on ? '<label class="small">看哪張臉 <select id="avPick"><option value="big">最大的</option><option value="left">最左邊</option><option value="right">最右邊</option></select></label><button class="ibtn danger" data-act="avStop">停止收集</button>' : '<button class="ibtn" data-act="avAsk">' + (hasAv() ? '繼續收集' : '開始收集') + '</button>') + '</div>' +
+    (smp ? '' : fl ? (FILE && FILE.kind === 'video' ? sel : '') : on ? sel + '<button class="ibtn danger" data-act="avStop">停止收集</button>' : '<button class="' + (hasAv() ? 'ibtn' : 'btn') + '" data-act="avAsk">' + (hasAv() ? '繼續同步' : '開始同步顯示') + '</button>') + '</div>' +
     '<div class="avg"><canvas id="avFace" width="240" height="280" role="img" aria-label="臉部與嘴巴描線"></canvas><div class="avb">' + AVG.map(function(g){ return '<div><em>' + g[0] + '</em>' + g[1].map(function(x){ return '<div class="lr c-av" title="' + (A.READ[x[0]] || '和這個人自己的平常狀態相比') + '"><span>' + x[1] + '</span><i><u id="a-' + x[0] + '"></u></i></div>'; }).join('') + '</div>'; }).join('') + '</div><canvas id="avLane"></canvas></div>' +
     '<p class="avr" id="avRel"></p>';
   if($('avPick')) $('avPick').value = AV.pick; drawAv();
@@ -286,21 +362,23 @@ function drawLanes(bs){
   g.strokeStyle = '#B3372B'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(V.t), 0); g.lineTo(X(V.t), H); g.stroke();
 }
 function drawAv(){
-  if(!$('avFace')) return; var bs = avBase(), o = A.at(S.av, V.t), cur = mine().filter(function(x){ return x.t <= V.t && V.t <= x.e + .3; })[0], s;
+  if(!$('avFace')) return; var bs = avBase(), o = A.at(S.av, V.t), nw = AV.now && performance.now() - AV.nt < 450 ? AV.now : null, cur = mine().filter(function(x){ return x.t <= V.t && V.t <= x.e + .3; })[0], s;
+  if(nw) A.K.forEach(function(k){ if(nw[k] !== null && nw[k] !== undefined){ o[k] = nw[k]; o.any = true; } }); // 播放中直接用這一刻的數值，橫條不會慢半拍
   ['vol', 'f0', 'jaw', 'smile', 'down', 'frown', 'brow'].forEach(function(k){ $('a-' + k).style.width = (A.lev(bs, k, o[k]) || 0) * 100 + '%'; }); $('a-swing').style.width = (o.swing || 0) * 100 + '%';
   drawFace(o, bs); drawLanes(bs);
   var pct = bs.tot ? Math.round(bs.got / bs.tot * 100) : 0, n = $('avNote');
-  n.textContent = S.src === 'sample' ? '範例的數值是模擬的' : A.active() ? '收集中，已完成 ' + pct + '%' + (AV.audio ? '' : '（沒有聲音）') + (AV.n ? '' : '，畫面中沒有臉') : hasAv() ? '已收集 ' + pct + '%' : '';
-  if(AV.err) s = AV.err; else if(!hasAv() && !A.active()) s = '尚未收集。按「開始收集」後播放影片，就會同步記錄語調、嘴型和臉部動作。'; else if(A.active() && !hasAv()) s = '已就緒，請播放影片。'; else if(!o.any) s = '這個時間點沒有資料。'; else {
+  n.textContent = S.src === 'sample' ? '範例的數值是模擬的' : S.file ? fileState() : A.active() ? '同步中，已完成 ' + pct + '%' + (AV.audio ? '' : '（沒有聲音）') + (AV.n ? '' : '，畫面中沒有臉') : hasAv() ? '已收集 ' + pct + '%' : '';
+  if(AV.err) s = AV.err; else if(!hasAv() && !A.active()) s = S.file ? (FILE ? '正在準備，馬上就好。' : '請重新選擇檔案。') : '按「開始同步顯示」並同意分享這個分頁，橫條就會跟著影片動。'; else if(A.active() && !hasAv()) s = '已就緒，請播放影片。'; else if(!o.any) s = '這個時間點沒有資料。'; else {
     var h = cur ? A.hot(bs, o) : [], e = cur ? S.an[cur.id].emo : null, sy = A.sync(S.av, V.t);
-    s = !cur ? S.target + '目前沒有發言。' : (h.length ? '同時出現：' + h.map(function(k){ return A.HIGH[k]; }).join('＋') : '語調和表情接近平常') + (e.k !== E.CALM ? '，用詞表達' + e.k : '，用詞平穩') + '。';
+    s = !cur ? (isRaw() ? '目前沒有聲音。' : S.target + '目前沒有發言。') : (h.length ? '同時出現：' + h.map(function(k){ return A.HIGH[k]; }).join('＋') : '語調和表情接近平常') + (isRaw() ? '' : e.k !== E.CALM ? '，用詞表達' + e.k : '，用詞平穩') + '。';
     if(sy !== null) s += '　近 10 秒嘴型與音量：' + (sy >= .4 ? '同步' : sy >= .2 ? '部分同步' : '對不上，畫面中的臉可能不是說話的人');
   }
   if($('avRel').textContent !== s) $('avRel').textContent = s; $('avRel').classList.toggle('bad', !!AV.err);
 }
 function avFrame(r){
   AV.n = r.n; if(r.lm){ AV.lm = r.lm; AV.lt = performance.now(); AV.ar = r.ar; }
-  var now = Date.now(); if(PL.yt && PL.yt.getPlayerState && PL.yt.getPlayerState() === 1 && PL.lc && now - PL.lc < 700){
+  var fc = r.face || {}; AV.now = smooth({vol:r.vol, f0:r.f0, jaw:fc.jaw, smile:fc.smile, down:fc.down, frown:fc.frown, brow:fc.brow}); AV.nt = performance.now();
+  var now = Date.now(); if(now - (AV.bt || 0) > 1000) AV.dirty = true; if(PL.yt && PL.yt.getPlayerState && PL.yt.getPlayerState() === 1 && PL.lc && now - PL.lc < 700){
     var b = Math.round((PL.lt + (now - PL.lc) / 1000) * A.HZ), f = r.face || {}, v = [r.vol, r.f0, f.jaw, f.smile, f.down, f.frown, f.brow];
     if(AV.b !== b){ AV.b = b; AV.acc = A.K.map(function(){ return [0, 0]; }); }
     v.forEach(function(x, i){ if(x !== null && x !== undefined){ AV.acc[i][0] += x; AV.acc[i][1]++; } });
@@ -309,6 +387,16 @@ function avFrame(r){
   }
   drawAv();
 }
+function smooth(n){ var p = AV.now && performance.now() - AV.nt < 450 ? AV.now : null; if(p) A.K.forEach(function(k){ if(typeof n[k] === 'number' && typeof p[k] === 'number') n[k] = p[k] * .35 + n[k] * .65; }); return n; }
+// 上傳的影片：直接看播放器畫面，不用分享分頁
+setInterval(function(){
+  if(PL.mode !== 'file' || !FILE || V.tab !== 'live' || !PL.yt || PL.yt.getPlayerState() !== 1) return;
+  var el = PL.el, t = el.currentTime, b = Math.round(t * A.HZ), r = null, v = S.av[b] || [];
+  if(FILE.face && el.videoWidth && el.readyState >= 2){ try{ r = A.look(FILE.face, el, AV.pick); }catch(e){} }
+  if(r){ AV.n = r.n; if(r.lm){ AV.lm = r.lm; AV.lt = performance.now(); AV.ar = r.ar; } if(!hasFace(b)) putFace(b, r.face); if(FILE.seen) FILE.seen[b] = 1; }
+  var f = r && r.face || {}; AV.now = smooth({vol:v[0], f0:v[1], jaw:f.jaw, smile:f.smile, down:f.down, frown:f.frown, brow:f.brow}); AV.nt = performance.now();
+  if(Date.now() - (AV.bt || 0) > 1500) AV.dirty = true; drawAv();
+}, 100);
 async function avStart(){
   closeModal(); AV.err = ''; var el = $('screen'); if(!el) return; if(S.avVid !== S.vid){ S.av = {}; S.avVid = S.vid; }
   try{ var r = await A.start(el, {pick:function(){ return AV.pick; }, onFrame:avFrame, onEnd:function(){ AV.dirty = true; save(); buildAv(); }}); AV.audio = !r || r.audio; if(r && !r.audio) toast('沒有分享聲音，語調不會有資料'); if(PL.yt && PL.yt.playVideo) PL.yt.playVideo(); }
@@ -327,7 +415,8 @@ function ytApi(){
   apiP.catch(function(){ apiP = null; }); return apiP;
 }
 function mountPlayer(){
-  var box = $('screen'); if(!box) return; PL.on = false; PL.yt = null; var vid = S.src === 'sample' ? '' : S.vid, token = PL.tok = {};
+  var box = $('screen'); if(!box) return; PL.on = false; PL.yt = null; PL.el = null; var vid = S.src === 'sample' ? '' : S.vid, token = PL.tok = {};
+  if(S.file && S.src !== 'sample'){ if(FILE) mountFile(box); else { clock('檔案「' + S.file.name + '」不會存在瀏覽器裡，重新選擇後就能播放'); $('trans').insertAdjacentHTML('beforeend', '<button class="ibtn" data-act="pickFile">選擇檔案</button>'); } return; }
   if(!vid){ clock(S.src === 'sample' ? '範例沒有影片，用計時方式播放' : '沒有填影片網址，用計時方式播放'); return; }
   if(location.protocol === 'file:'){ clock('直接開啟檔案時無法播放 YouTube，放上網站後就能播放'); return; }
   PL.mode = 'yt'; box.innerHTML = '<div class="sub"><small>載入影片中…</small></div>'; $('trans').innerHTML = '';
@@ -338,9 +427,15 @@ function mountPlayer(){
       onError:function(ev){ if(PL.tok === token) clock({101:1, 150:1}[ev.data] ? '影片擁有者不允許嵌入播放' : '影片無法播放（代碼 ' + ev.data + '）'); }}});
   }).catch(function(){ if(PL.tok === token) clock('連不到 YouTube'); });
 }
+function mountFile(box){
+  PL.mode = 'file'; $('trans').innerHTML = ''; var au = FILE.kind === 'audio'; box.innerHTML = au ? '<div class="sub" id="capt"></div>' : ''; var el = document.createElement(au ? 'audio' : 'video'); el.controls = true; el.playsInline = true; el.src = FILE.url; el.className = 'med'; box.appendChild(el); PL.el = el;
+  PL.yt = {getCurrentTime:function(){ return el.currentTime; }, getPlayerState:function(){ return el.paused || el.ended || el.seeking ? 2 : 1; }, seekTo:function(t){ el.currentTime = t; }, playVideo:function(){ el.play().catch(function(){}); }, pauseVideo:function(){ el.pause(); }}; if(V.t > 0) el.currentTime = V.t; PL.why = '按播放開始'; drawCapt();
+}
+function drawCapt(){ if(!$('capt')) return; var c = null; S.segs.forEach(function(x){ if(x.t <= V.t && V.t < x.e + .3) c = x; }); $('capt').innerHTML = c && V.t > 0 ? '<small>' + esc(c.spk) + '</small><span>' + esc(c.text) + '</span>' : '<small>' + esc(S.file && FILE ? S.file.name : PL.why) + '</small>'; }
 function clock(why){ PL.mode = 'clock'; PL.yt = null; PL.on = false; PL.why = why; var b = $('screen'); if(!b) return; b.innerHTML = '<div class="sub" id="capt"></div>'; var end = S.segs[S.segs.length - 1].e;
   $('trans').innerHTML = '<button class="btn" data-act="toggle" id="tg">播放</button><input type="range" id="seek" min="0" max="' + Math.ceil(end) + '" step="0.5" value="' + V.t + '" aria-label="播放位置"><span class="num small" id="ck"></span>'; drawClock(); }
 function drawClock(){
+  if(PL.mode === 'file'){ drawCapt(); return; }
   if(PL.mode !== 'clock' || !$('capt')) return; var c = null; S.segs.forEach(function(x){ if(x.t <= V.t && V.t < x.e + .3) c = x; });
   $('capt').innerHTML = c ? '<small>' + esc(c.spk) + '</small><span>' + esc(c.text) + '</span>' : '<small>' + esc(PL.why) + '</small>';
   $('ck').textContent = E.fmt(V.t) + '／' + E.fmt(S.segs[S.segs.length - 1].e); if(document.activeElement !== $('seek')) $('seek').value = V.t; $('tg').textContent = PL.on ? '暫停' : '播放';
@@ -348,9 +443,9 @@ function drawClock(){
 function seekTo(t){ if(V.tab !== 'live') goTab('live'); V.t = t + .06; if(PL.yt && PL.yt.seekTo){ PL.yt.seekTo(t, true); PL.yt.playVideo(); } drawSheet(); drawClock(); }
 setInterval(function(){
   var n = Date.now(), d = (n - PL.last) / 1000; PL.last = n;
-  if(PL.mode === 'yt' && PL.yt && PL.yt.getCurrentTime){ var st = PL.yt.getPlayerState(); if(st === 1 || st === 2){ var t = PL.yt.getCurrentTime() || 0; if(t !== PL.lt){ PL.lc = t > PL.lt && t - PL.lt < 1.5 ? n : 0; PL.lt = t; } if(Math.abs(t - V.t) > .04) onTime(t); } }
+  if((PL.mode === 'yt' || PL.mode === 'file') && PL.yt && PL.yt.getCurrentTime){ var st = PL.yt.getPlayerState(); if(st === 1 || st === 2){ var t = PL.yt.getCurrentTime() || 0; if(t !== PL.lt){ PL.lc = t > PL.lt && t - PL.lt < 1.5 ? n : 0; PL.lt = t; } if(Math.abs(t - V.t) > .04) onTime(t); } }
   else if(PL.mode === 'clock' && PL.on){ var end = S.segs.length ? S.segs[S.segs.length - 1].e : 0; V.t = Math.min(end, V.t + Math.min(d, 1)); if(V.t >= end) PL.on = false; onTime(V.t); }
-}, 200);
+}, 120);
 
 /* ---------- 分頁 3：報告 ---------- */
 function fileName(){ return '口語陳述心理分析-' + S.target.replace(/[\\\/:*?"<>|#&']/g, '') + '-' + today(); }
@@ -362,9 +457,10 @@ function facts(){
   return {me:me, st:st, ai:ai, bl:E.blocks(me, S.an), how:ai === me.length ? 'AI 標記（' + S.model + '）' : ai ? 'AI 標記 ' + ai + ' 句、規則標記 ' + (me.length - ai) + ' 句' : '規則標記（關鍵詞比對，較粗略）'};
 }
 function reportBody(){
+  if(isRaw()) return '<h1>語調與臉部動作報告</h1><p class="s">檔案：' + esc(S.file ? S.file.name : '') + '｜產出日期 ' + today() + '</p><div class="note"><b>這份報告不判斷真假，也不判定情緒。</b>它只描述聽得到的語調和看得到的動作。沒有逐字稿，所以不含說話內容的分析。</div>' + avReport(mine()) + '<h2>學理依據</h2>' + refsHTML() + '<h2>限制</h2><ul>' + E.LIMITS.map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ul><p class="s">由「口語陳述心理分析」產出・工具創作者 Mark Tsai（蔡豐全）</p>';
   var f = facts(), st = f.st, sm = S.sum, mx = Math.max.apply(null, f.bl.map(function(b){ return b.s.density; }).concat([.01]));
   var h = '<h1>口語陳述心理分析報告</h1><p><b>對象：</b>' + esc(S.target) + (S.spk[S.target] ? '（' + esc(S.spk[S.target]) + '）' : '') + '　<b>發言：</b>' + st.n + ' 句、' + st.chars + ' 字</p>' +
-    '<p class="s">' + (S.title ? esc(S.title) + '｜' : '') + (S.vid && S.src !== 'sample' ? '影片：<a href="https://www.youtube.com/watch?v=' + S.vid + '">https://www.youtube.com/watch?v=' + S.vid + '</a>｜' : '') + '逐字稿來源：' + (SRC[S.src] || '') + '｜標記方式：' + esc(f.how) + '｜人工修正 ' + S.edits + ' 處｜產出日期 ' + today() + '</p>' +
+    '<p class="s">' + (S.title ? esc(S.title) + '｜' : '') + (S.vid && S.src !== 'sample' ? '影片：<a href="https://www.youtube.com/watch?v=' + S.vid + '">https://www.youtube.com/watch?v=' + S.vid + '</a>｜' : '') + (S.file ? '檔案：' + esc(S.file.name) + '｜' : '') + '逐字稿來源：' + (SRC[S.src] || '') + '｜標記方式：' + esc(f.how) + '｜人工修正 ' + S.edits + ' 處｜產出日期 ' + today() + '</p>' +
     '<div class="note"><b>這份報告不判斷真假。</b>它描述說話內容的特徵，幫助你決定要追問什麼、查證什麼，不能用來認定任何人說謊。</div>';
   if(sm && sm.overview) h += '<h2>整體觀察</h2><p>' + esc(sm.overview) + '</p>';
   h += '<h2>四個面向的標記數</h2><div class="tw"><table><thead><tr><th>面向</th><th>標記內容</th><th>合計</th></tr></thead><tbody>' + Object.keys(E.LENS).map(function(k){
@@ -390,7 +486,7 @@ function reportBody(){
 }
 function avData(me){ var bs = A.base(S.av, me); return {bs:bs, rel:A.relate(S.av, me, segV, segN), pct:bs.tot ? Math.round(bs.got / bs.tot * 100) : 0, fp:bs.got ? Math.round(bs.face / bs.got * 100) : 0}; }
 function avReport(me){
-  var h = '<h2>語調、嘴巴與臉部的關聯</h2>'; if(!hasAv()) return h + '<p>還沒有收集資料。請在「即時分析」按「開始收集」。</p>';
+  var h = '<h2>語調、嘴巴與臉部的關聯</h2>'; if(!hasAv()) return h + '<p>還沒有資料。請在「即時分析」按「開始同步顯示」，或改用上傳的影片、聲音。</p>';
   var d = avData(me), bs = d.bs, end = S.segs[S.segs.length - 1].e, N = 240, sy = d.rel[0];
   h += '<p>' + (S.src === 'sample' ? '<b>範例的數值是模擬的。</b>' : '') + '已收集此人發言時間的 ' + d.pct + '%，其中 ' + d.fp + '% 偵測到臉。' + (sy.ok && sy.r < .2 ? '<b>嘴型和聲音對不上，畫面中的臉可能不是說話的人，以下臉部資料請勿採用。</b>' : '') + '</p>';
   h += '<svg viewBox="0 0 1000 200" width="100%" role="img" aria-label="語調、嘴巴、臉部與用詞情緒的時間對照">' + [['vol', '音量'], ['f0', '音高'], ['jaw', '張嘴'], ['smile', '微笑'], ['frown', '皺眉']].map(function(r, i){
@@ -405,7 +501,7 @@ function avReport(me){
 function refsHTML(){ return '<ul>' + E.REFS.map(function(r){ return '<li><b>' + (r.k === 'ALL' ? '人的判斷力' : r.k === 'EM' ? '情緒表達' : E.LENS[r.k].name) + '：</b>' + (r.u ? '<a href="' + r.u + '" target="_blank" rel="noopener">' + esc(r.t) + '</a>' : esc(r.t)) + '<br><span class="s small">' + esc(r.n) + '</span></li>'; }).join('') + '</ul>'; }
 function reportHTML(){
   if(!S.segs.length) return liveHTML();
-  return '<div class="card"><div class="btns" style="margin-top:0"><button class="btn" data-act="pdf">輸出 PDF</button><button class="btn alt" data-act="dlHtml">下載報告網頁</button><button class="btn alt" data-act="copyMd">複製成 Markdown</button><button class="btn alt danger" data-act="clear">清除內容</button></div><p class="small">按「輸出 PDF」後，在列印視窗的「目的地」選「另存為 PDF」，再按儲存。</p>' + (S.sum ? '' : '<p class="small">還沒執行 AI 深入分析，報告目前只有規則標記。</p>') + '</div><article class="rep">' + reportBody() + '</article>';
+  return '<div class="card"><div class="btns" style="margin-top:0"><button class="btn" data-act="pdf">輸出 PDF</button><button class="btn alt" data-act="dlHtml">下載報告網頁</button><button class="btn alt" data-act="copyMd">複製成 Markdown</button><button class="btn alt danger" data-act="clear">清除內容</button></div><p class="small">按「輸出 PDF」後，在列印視窗的「目的地」選「另存為 PDF」，再按儲存。</p>' + (S.sum || isRaw() ? '' : '<p class="small">還沒執行 AI 深入分析，報告目前只有規則標記。</p>') + '</div><article class="rep">' + reportBody() + '</article>';
 }
 function drawReport(){ if(V.tab === 'report') $('panel-report').innerHTML = reportHTML(); }
 function mdCell(s){ return String(s).replace(/\|/g, '｜').replace(/\n/g, ' '); }
@@ -445,7 +541,7 @@ var WARN_HTML = '<h2>⚠ 使用警語</h2><ul>' +
   '<li>引用的心理學研究比較的是群體平均，多為英語、德語研究；中文標記還沒有經過信效度驗證。</li>' +
   '<li>逐字稿、人物分辨和 AI 標記都可能出錯，引用前請點時間回影片核對。</li>' +
   '<li>請分析公開影片，或已取得當事人同意的內容，並留意著作權、肖像與個資規定。本工具不是法律或心理專業意見。</li>' +
-  '<li>逐字稿和標記只存在這台裝置的瀏覽器。使用 AI 時，影片網址或逐字稿會直接傳給你選的 AI 服務，可能產生費用。</li>' +
+  '<li>逐字稿和標記只存在這台裝置的瀏覽器。使用 AI 時，影片網址、上傳檔案的聲音或逐字稿會直接傳給你選的 AI 服務，可能產生費用。上傳的影片畫面不會離開你的電腦。</li>' +
   '<li>臉部與語調功能只量測動作大小，不能判定真實情緒，也不會辨識身分。影像和聲音只在這台電腦處理，不上傳、不保存；偵測元件由 jsDelivr 和 Google 的網站下載。</li>' +
   '<li>範例的人物、公司與數字都是虛構的。本工具為非官方工具，與 YouTube、Google Gemini、OpenAI、Anthropic 等無隸屬或合作關係，名稱為其所有者的商標。</li></ul>';
 function showWarn(){ openModal(WARN_HTML + '<div class="vstack"><button class="btn" data-act="close">我知道了</button></div>'); }
@@ -482,23 +578,23 @@ function render(){
 function renderLive(){ if(V.tab !== 'live') return; drawPick(); drawSheet(); }
 function fill(){
   if(A.active()){ A.stop(); AV.dirty = true; save(); }
-  if(V.tab !== 'live'){ PL.tok = null; PL.mode = ''; PL.yt = null; PL.on = false; $('panel-live').innerHTML = ''; }
-  var p = $('panel-' + V.tab); p.innerHTML = {source:sourceHTML, live:liveHTML, report:reportHTML, about:aboutHTML}[V.tab]();
+  if(V.tab !== 'live'){ PL.tok = null; PL.mode = ''; PL.el = null; PL.yt = null; PL.on = false; $('panel-live').innerHTML = ''; }
+  var p = $('panel-' + V.tab); p.innerHTML = {source:sourceHTML, live:liveHTML, report:reportHTML, about:aboutHTML}[V.tab](); note();
   if(V.tab === 'live' && S.segs.length){ drawPick(); drawSheet(); mountPlayer(); }
 }
 function goTab(t, force){ if(V.tab === t && !force) return; if(V.tab === 'source') readForm(); if(V.tab !== t && !V.busy) V.msg = ''; V.tab = t; lsSet('tab', t); render(); window.scrollTo(0, 0); }
-function readForm(){ if(!$('url')) return; S.url = $('url').value.trim().slice(0, 300); S.vid = E.videoId(S.url); S.range = [$('r0').value.trim(), $('r1').value.trim()]; save(); }
+function readForm(){ if(!$('url')) return; if($('url').value.trim() && S.file){ dropFile(); S.file = null; if(!S.segs.length){ S.av = {}; S.avVid = ''; } } S.url = $('url').value.trim().slice(0, 300); S.vid = E.videoId(S.url); S.range = [$('r0').value.trim(), $('r1').value.trim()]; save(); }
 function pickTarget(k){ if(V.busy){ toast('分析進行中，請稍候'); return; } if(k === S.target) return; S.target = k; S.sum = null; save(); renderLive(); }
 var ACT = {
   settings:function(){ openSettings(); }, aiset:function(){ readForm(); openSettings('ai'); }, close:function(){ closeModal(); if(V.tab === 'source' && !V.busy){ readForm(); var keep = $('paste').value; fill(); $('paste').value = keep; } }, warn:showWarn,
   foldall:function(){ var d = document.querySelectorAll('.set-sec'), any = Array.prototype.some.call(d, function(x){ return !x.open; }); d.forEach(function(x){ x.open = any; }); saveFold(); },
   read:readVideo, stop:function(){ if(ctl) ctl.abort(); },
-  sample:function(){ if(S.segs.length && S.src !== 'sample' && !window.confirm('載入範例會取代目前的內容，要繼續嗎？')) return; readForm(); var d = E.sample(); setSegs(d.segs, {src:'sample', title:d.title, target:d.target, sum:d.summary, spk:{'林經理':'設備公司業務', '主持人':'提問的人'}}); V.msg = ''; goTab('live', true); },
+  sample:function(){ if(S.segs.length && S.src !== 'sample' && !window.confirm('載入範例會取代目前的內容，要繼續嗎？')) return; readForm(); dropFile(); S.file = null; var d = E.sample(); setSegs(d.segs, {src:'sample', title:d.title, target:d.target, sum:d.summary, spk:{'林經理':'設備公司業務', '主持人':'提問的人'}}); V.msg = ''; goTab('live', true); },
   paste:function(){ readForm(); var txt = $('paste').value, segs = E.parseTranscript(txt); if(!segs.length){ say('讀不到內容，請確認已貼上逐字稿。', true); return; }
     if(S.segs.length && S.src !== 'sample' && !window.confirm('這會取代目前的逐字稿和標記，要繼續嗎？')) return;
     var sp = {}, j = /"speakers"/.test(txt) ? E.salvage(txt, 'segments').obj : null; if(j && Array.isArray(j.speakers)) j.speakers.forEach(function(x){ if(x && x.id) sp[x.id] = String(x.desc || '').slice(0, 60); });
     setSegs(segs, {src:'paste', spk:sp}); goTab('live', true); say('已整理成 ' + segs.length + ' 句，目前是規則標記。' + (S.url && !S.vid ? '影片網址看不懂，所以沒有載入影片。' : '')); },
-  copyTrans:function(){ readForm(); if(!S.vid){ say('請先貼上 YouTube 網址，提示詞需要帶入網址。', true); return; } copyText('影片：https://www.youtube.com/watch?v=' + S.vid + '\n' + E.transcribePrompt({range:S.range[0] || S.range[1] ? (S.range[0] || '0:00') + ' 到 ' + (S.range[1] || '結尾') : ''}), '已複製，請貼到 Gemini'); },
+  copyTrans:function(){ readForm(); if(S.file){ copyText(E.transcribePrompt({clip:true}), '已複製，請連同檔案一起貼到 Gemini'); return; } if(!S.vid){ say('請先貼上 YouTube 網址，提示詞需要帶入網址。', true); return; } copyText('影片：https://www.youtube.com/watch?v=' + S.vid + '\n' + E.transcribePrompt({range:S.range[0] || S.range[1] ? (S.range[0] || '0:00') + ' 到 ' + (S.range[1] || '結尾') : ''}), '已複製，請貼到 Gemini'); },
   ai:aiAnalyze,
   copyAn:function(){ openModal('<h2>複製提示詞</h2><p>兩份分開貼給 AI，再用「貼回 AI 回覆」各貼一次。</p><div class="vstack"><button class="btn" data-act="copyP1">1 逐句標記</button><button class="btn" data-act="copyP2">2 前後比對與追問</button><button class="btn alt" data-act="close">關閉</button></div>'); },
   copyP1:function(){ copyText(E.analyzePrompt(mine(), '', tgtName()), '已複製逐句標記的提示詞'); }, copyP2:function(){ copyText(E.summaryPrompt(mine(), tgtName()), '已複製前後比對的提示詞'); },
@@ -510,7 +606,7 @@ var ACT = {
   renGo:function(){ if(V.busy){ toast('分析進行中，請稍候'); return; } var m = {}, n = speakers().length; document.querySelectorAll('[data-ren]').forEach(function(i){ m[i.dataset.ren] = i.value.trim() || i.dataset.ren; }); var sp = {}; S.segs.forEach(function(x){ x.spk = m[x.spk]; }); Object.keys(S.spk).forEach(function(k){ var t = m[k] || k; if(!sp[t]) sp[t] = S.spk[k]; }); S.spk = sp; S.target = m[S.target]; if(speakers().length !== n) S.sum = null; save(); closeModal(); renderLive(); },
   avAsk:function(){
     if(!S.vid){ toast('需要先有 YouTube 影片'); return; } if(PL.mode !== 'yt'){ toast('影片要能在這裡播放才能收集'); return; }
-    openModal('<h2>收集語調、嘴巴與臉部動作</h2>' + (A.can() ? '<ol><li>按下「開始」後，瀏覽器會問要不要分享，請選<b>這個分頁</b>。</li><li>勾選<b>一併分享分頁音訊</b>，沒勾就沒有語調資料。</li><li>影片會開始播放，請讓它播到你要分析的地方，中途不要捲到看不見影片。</li></ol><p class="small">影像和聲音只在你的電腦裡即時換算成數字，不會上傳，也不會存下畫面或錄音。第一次要下載約 14 MB 的偵測元件。</p><p class="small">它量的是看得到、聽得到的動作，不能判定內心感受。</p><div class="vstack"><button class="btn" data-act="avGo">開始</button><button class="btn alt" data-act="close">取消</button></div>' : '<p>這個功能需要<b>電腦版 Chrome 或 Edge</b>，手機和其他瀏覽器還不支援。</p><p class="small">可以在電腦收集後下載備份檔，再到手機還原來看。</p><div class="vstack"><button class="btn" data-act="close">知道了</button></div>')); },
+    openModal('<h2>同步顯示語調、嘴巴與臉部</h2><p>YouTube 不讓網頁直接讀取畫面和聲音，所以要請你同意分享這個分頁。不想分享的話，可以改用<b>上傳影片或聲音</b>。</p>' + (A.can() ? '<ol><li>按下「開始」後，瀏覽器會問要不要分享，請選<b>這個分頁</b>。</li><li>勾選<b>一併分享分頁音訊</b>，沒勾就沒有語調資料。</li><li>影片會開始播放，請讓它播到你要分析的地方，中途不要捲到看不見影片。</li></ol><p class="small">影像和聲音只在你的電腦裡即時換算成數字，不會上傳，也不會存下畫面或錄音。第一次要下載約 14 MB 的偵測元件。</p><p class="small">它量的是看得到、聽得到的動作，不能判定內心感受。</p><div class="vstack"><button class="btn" data-act="avGo">開始</button><button class="btn alt" data-act="close">取消</button></div>' : '<p>這個功能需要<b>電腦版 Chrome 或 Edge</b>，手機和其他瀏覽器還不支援。</p><p class="small">可以在電腦收集後下載備份檔，再到手機還原來看。</p><div class="vstack"><button class="btn" data-act="close">知道了</button></div>')); },
   avGo:function(){ avStart(); }, avStop:function(){ A.stop(); AV.lm = null; AV.dirty = true; save(); buildAv(); },
   toggle:function(){ var end = S.segs[S.segs.length - 1].e; if(!PL.on && V.t >= end - .1){ V.t = 0; drawSheet(); } PL.on = !PL.on; PL.last = Date.now(); drawClock(); },
   dlHtml:function(){ var t = fileName(); download(t + '.html', '<!doctype html><html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(t) + '</title><style>body{margin:0 auto;max-width:60rem;padding:1.5rem 1.2rem;font-family:"Noto Sans TC","Microsoft JhengHei",sans-serif}' + $('repCss').textContent + '</style></head><body class="rep">' + reportBody() + '</body></html>', 'text/html'); },
@@ -521,10 +617,11 @@ var ACT = {
     (document.fonts && document.fonts.ready || Promise.resolve()).then(function(){ setTimeout(function(){ window.print(); }, 60); });
   },
   clear:function(){ if(V.busy){ toast('分析進行中，請先停止或稍候'); return; } openModal('<h2>清除目前的內容？</h2><p>影片網址、逐字稿、標記和報告都會刪掉，無法復原。AI 金鑰和顯示設定會保留。</p><div class="vstack"><button class="btn red" data-act="clearYes">確定清除</button><button class="btn alt" data-act="backup">先下載備份檔</button><button class="btn alt" data-act="close">取消</button></div>'); },
-  clearYes:function(){ if(V.busy) return; S = blank(); V.t = 0; V.msg = ''; save(); closeModal(); V.tab = 'source'; lsSet('tab', 'source'); render(); window.scrollTo(0, 0); toast('已清除內容'); }, copyMd:function(){ copyText(mdReport(), '已複製，可以貼到 Obsidian'); },
+  clearYes:function(){ if(V.busy) return; dropFile(); AV.lm = null; AV.now = null; AV.err = ''; S = blank(); V.t = 0; V.msg = ''; save(); closeModal(); V.tab = 'source'; lsSet('tab', 'source'); render(); window.scrollTo(0, 0); toast('已清除內容'); }, copyMd:function(){ copyText(mdReport(), '已複製，可以貼到 Obsidian'); },
   backup:function(){ download('口語陳述心理分析備份-' + today() + '.json', JSON.stringify({app:APP, v:1, saved:new Date().toISOString(), state:S}, null, 1), 'application/json'); }, restore:function(){ $('restoreFile').click(); },
   wipe:function(){ openModal('<h2>清除全部資料？</h2><p>逐字稿、標記和 AI 金鑰都會刪掉，無法復原。</p><div class="vstack"><button class="btn red" data-act="wipeYes">確定清除</button><button class="btn alt" data-act="close">取消</button></div>'); },
-  wipeYes:function(){ ['state', 'tab', 'ai', 'all', 'only'].forEach(lsDel); S = blank(); V.all = V.only = false; V.msg = ''; V.t = 0; closeModal(); V.tab = 'source'; render(); toast('已清除'); },
+  pickFile:pickFile, rawGo:rawGo,
+  wipeYes:function(){ dropFile(); ['state', 'tab', 'ai', 'all', 'only'].forEach(lsDel); S = blank(); V.all = V.only = false; V.msg = ''; V.t = 0; closeModal(); V.tab = 'source'; render(); toast('已清除'); },
   install:function(){ if(window._dp){ window._dp.prompt(); window._dp = null; return; } openModal('<h2>📲 加入主畫面</h2><p>' + (ios ? '用 Safari 開啟，按下方的分享按鈕，再選「加入主畫面」。' : '按瀏覽器右上角的選單，選「安裝應用程式」或「加到主畫面」。') + '</p><div class="vstack"><button class="btn" data-act="close">知道了</button></div>'); }
 };
 document.addEventListener('click', function(ev){
@@ -536,10 +633,12 @@ document.addEventListener('click', function(ev){
 });
 document.addEventListener('change', function(ev){
   var t = ev.target;
-  if(t.id === 'avPick') AV.pick = t.value;
+  if(t.id === 'avPick'){ AV.pick = t.value; AV.lm = null; if(FILE && FILE.kind === 'video'){ Object.keys(S.av).forEach(function(b){ putFace(b, null); }); clearInterval(FILE.tm); if(FILE.sv) FILE.sv.pause(); FILE.scan = 0; FILE.pos = 0; scanFace(FILE, S); note(); } }
   else if(t.id === 'optAll'){ V.all = t.checked; lsSet('all', V.all ? '1' : '0'); drawSheet(); } else if(t.id === 'optOnly'){ V.only = t.checked; lsSet('only', V.only ? '1' : '0'); drawSheet(); }
   else if(t.dataset.reassign){ var x = seg(t.dataset.reassign), v = t.value; if(V.busy){ t.value = x.spk; toast('分析進行中，請稍候'); return; } if(v === '+'){ v = (window.prompt('新人物的名稱') || '').trim().slice(0, 30); if(!v){ t.value = x.spk; return; } } x.spk = v; S.edits++; S.sum = null; save(); renderLive(); }
 });
+document.addEventListener('dragover', function(e){ if(V.tab === 'source' && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') >= 0) e.preventDefault(); });
+document.addEventListener('drop', function(e){ var f = V.tab === 'source' && e.dataTransfer && e.dataTransfer.files[0]; if(f){ e.preventDefault(); useFile(f); } });
 document.addEventListener('input', function(ev){ if(ev.target.id === 'seek'){ V.t = +ev.target.value; drawSheet(); drawClock(); } });
 document.addEventListener('keydown', function(e){
   if(!$('modal').classList.contains('show')) return; if(e.key === 'Escape'){ ACT.close(); return; }

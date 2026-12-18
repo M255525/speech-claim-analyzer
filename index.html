@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>口語陳述心理分析</title>
-<meta name="description" content="貼上 YouTube 網址，鎖定一位說話的人，依心理學研究逐句標記說話內容的特徵，跟著影片即時顯示，最後輸出附文獻的報告">
+<meta name="description" content="貼上 YouTube 網址或上傳影片、聲音，鎖定一位說話的人，依心理學研究逐句標記說話內容的特徵，跟著影片即時顯示，最後輸出附文獻的報告">
 <meta name="theme-color" content="#24324A">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
@@ -91,6 +91,7 @@ h1,h2,h3{margin:0;line-height:1.3}
 .side{position:sticky;top:calc(var(--mq) + .6rem)}
 .screen{aspect-ratio:16/9;background:#131A28;border-radius:.5rem;overflow:hidden;position:relative;color:#DCE4F0}
 .screen iframe{width:100%;height:100%;border:0;display:block}
+.med{width:100%;height:100%;display:block;background:#131A28}audio.med{position:absolute;left:0;right:0;bottom:0;height:3.2rem}
 .sub{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:1rem;gap:.4rem;font-family:var(--serif);font-size:1.2rem;line-height:1.6}.sub small{font-family:'Noto Sans TC',sans-serif;font-size:.82rem;opacity:.75}
 .trans{display:flex;gap:.6rem;align-items:center;margin-top:.5rem}.trans input{flex:1;min-width:0;accent-color:var(--main)}
 .num{font-variant-numeric:tabular-nums}
@@ -125,7 +126,7 @@ h1,h2,h3{margin:0;line-height:1.3}
 .lbg{display:grid;grid-template-columns:1fr 1fr;gap:0 1.1rem;margin-top:.2rem}.lbg>div{min-width:0}
 .lr{display:grid;grid-template-columns:5.1rem minmax(0,1fr);align-items:center;gap:.4rem;font-size:.8rem;font-weight:700;line-height:1.5}
 .lr i{position:relative;display:block;height:.68rem;background:#E7EBF1;border-radius:.3rem;overflow:hidden}
-.lr u{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--c);border-radius:.3rem;transition:width .35s ease-out,left .35s ease-out}.lr u.neg{background:#B85C14}
+.lr u{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--c);border-radius:.3rem;transition:width .35s ease-out,left .35s ease-out}.c-av u{transition:width .1s linear}.lr u.neg{background:#B85C14}
 .lr.dv i::after{content:'';position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#7C8797}
 .lr.na{opacity:.5}.lr.na i{background:repeating-linear-gradient(45deg,#E7EBF1 0 5px,#F7F9FB 5px 10px)}
 .strip{position:relative;cursor:pointer;margin-top:.45rem;background:#F5F7FA;border-radius:.3rem;overflow:hidden;line-height:0}.strip em{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
