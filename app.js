@@ -20,12 +20,13 @@ var TABS = [['source', '1 選影片'], ['live', '2 即時分析'], ['report', '3
 var SRC = {ai:'AI 讀取 YouTube', file:'AI 讀取上傳的檔案', raw:'沒有逐字稿，只分析聲音與臉部', paste:'貼上的逐字稿', sample:'虛構範例'};
 
 /* ---------- 資料 ---------- */
-function blank(){ return {vid:'', url:'', title:'', range:['', ''], src:'', segs:[], spk:{}, target:'', an:{}, sum:null, edits:0, model:'', av:{}, avVid:'', file:null}; }
+function blank(){ return {vid:'', url:'', title:'', range:['', ''], src:'', segs:[], spk:{}, target:'', an:{}, sum:null, edits:0, model:'', av:{}, avVid:'', avOn:null, file:null}; }
 function normState(s){
   var b = blank(); s = s && typeof s === 'object' ? s : {};
   ['url', 'title', 'target', 'model'].forEach(function(k){ b[k] = String(s[k] || '').slice(0, 300); });
   b.vid = E.videoId(b.url); b.src = SRC[s.src] ? s.src : ''; b.edits = Math.max(0, +s.edits || 0);
   if(Array.isArray(s.range)) b.range = [String(s.range[0] || '').slice(0, 10), String(s.range[1] || '').slice(0, 10)];
+  b.avOn = typeof s.avOn === 'boolean' ? s.avOn : null;
   b.segs = E.normSegs(s.segs);
   if(s.spk) Object.keys(s.spk).forEach(function(k){ b.spk[k] = String(s.spk[k]).slice(0, 60); });
   b.segs.forEach(function(x){
@@ -54,6 +55,8 @@ function setSegs(segs, o){
   V.t = 0; save();
 }
 function mediaKey(){ return S.file ? 'file:' + S.file.name + ':' + S.file.size : S.vid; }
+// 音量、音高、嘴型、臉部：由使用者勾選。上傳檔案與範例預設開，YouTube 預設關（可能不符合 YouTube 開發者政策）
+function avOn(){ return S.avOn === null ? S.src === 'sample' || !!S.file : S.avOn; }
 function isRaw(){ return S.src === 'raw'; }
 function segV(x){ return E.emoV(S.an[x.id].emo); }
 function segN(x){ return S.an[x.id].emo.n; }
@@ -63,7 +66,7 @@ function sourceHTML(){
   var c = window.TOOL_AI.cfg(), g = c.provider === 'gemini' && c.key;
   var f = S.file;
   return '<div class="two"><div class="card"><h3>貼上 YouTube 網址</h3><label class="fld">影片網址<input id="url" type="url" inputmode="url" value="' + esc(S.url) + '" placeholder="https://www.youtube.com/watch?v=…"></label>' + (S.segs.length || S.url || f ? '<div class="btns"><button class="btn alt danger" data-act="clear">清除內容</button></div>' : '') + '</div>' +
-    '<div class="card" id="drop"><h3>或上傳影片、聲音</h3><p>支援 MP4、WebM、MP3、M4A、WAV 等。檔案留在你的電腦，語調和臉部會自動分析，<b>不用分享畫面</b>。</p><div class="btns"><button class="btn" data-act="pickFile">' + (f ? '換一個檔案' : '選擇檔案') + '</button>' + (f ? '<button class="btn alt" data-act="rawGo">不轉文字，直接看語調與臉部</button>' : '') + '</div><p class="small" id="fileNote"></p></div></div>' +
+    '<div class="card" id="drop"><h3>或上傳影片、聲音</h3><p>支援 MP4、WebM、MP3、M4A、WAV 等。檔案留在你的電腦，語調和臉部會自動分析，<b>不用分享畫面</b>。</p><p class="small">⚠ 請確認你有權使用這個檔案，並已取得影片中當事人的同意。</p><div class="btns"><button class="btn" data-act="pickFile">' + (f ? '換一個檔案' : '選擇檔案') + '</button>' + (f ? '<button class="btn alt" data-act="rawGo">不轉文字，直接看語調與臉部</button>' : '') + '</div><p class="small" id="fileNote"></p></div></div>' +
     '<div class="two"><div class="card"><h3>讓 AI 轉成逐字稿</h3><p>由 Gemini（Google 的 AI）聽內容，自動分出誰在說話、每句的時間。' + (f ? '只會把<b>聲音</b>傳給 Gemini，不會傳畫面。' : 'YouTube 影片必須是<b>公開</b>的，不公開或私人影片讀不到。') + '</p>' +
       '<div class="rng"><label class="fld">從哪裡開始<input id="r0" value="' + esc(S.range[0]) + '" placeholder="0:00" autocomplete="off"></label><label class="fld">到哪裡結束<input id="r1" value="' + esc(S.range[1]) + '" placeholder="全部" autocomplete="off"></label></div>' +
       '<p class="small">' + (f ? '不填就是整個檔案，工具會每 5 分鐘分段讀取。' : '超過 10 分鐘的影片，建議填結束時間，工具會每 10 分鐘分段讀取，比較不會漏句。') + '</p>' +
@@ -160,7 +163,7 @@ async function scanFace(f, owner){
   function next(b){ while(b <= N && f.seen[b]) b++; return b; } f.seen = {}; for(var i = 0; i <= N; i++) if(hasFace(i)) f.seen[i] = 1;
   f.tm = setInterval(function(){
     if(FILE !== f || S !== owner){ clearInterval(f.tm); v.pause(); return; }
-    if(PL.mode === 'file' && PL.yt && PL.yt.getPlayerState() === 1){ if(!v.paused) v.pause(); return; }
+    if(!avOn() || PL.mode === 'file' && PL.yt && PL.yt.getPlayerState() === 1){ if(!v.paused) v.pause(); return; }
     var b = Math.round(v.currentTime * A.HZ), nx = next(Math.max(0, f.pos || 0)); f.scan = Math.min(1, nx / Math.max(1, N - 1));
     if(nx >= N - 1 || v.ended){ clearInterval(f.tm); v.pause(); f.scan = 1; AV.dirty = true; save(); note(); if(V.tab === 'live') drawAv(); return; }
     if(nx - b > 8 && !v.seeking){ v.currentTime = nx / A.HZ; return; }
@@ -181,7 +184,7 @@ async function rawGo(){
   if(!FILE){ say('請先選擇檔案。', true); return; } if(S.segs.length && !isRaw() && S.src !== 'sample' && !window.confirm('這會取代目前的逐字稿和標記，要繼續嗎？')) return;
   var f = FILE; say('正在分析語調…'); await f.ready; if(FILE !== f) return;
   var p = A.splitVoice(S.av, f.dur).map(function(x){ return {t:x.t, e:x.e, spk:'全部聲音', text:'（未轉文字）'}; }); if(!p.length) p = [{t:.05, e:f.dur, spk:'全部聲音', text:'（未轉文字）'}];
-  setSegs(E.normSegs(p), {src:'raw'}); goTab('live', true); say('目前只有語調與臉部。需要逐句分析時，請回到「選影片」轉成逐字稿。');
+  S.avOn = true; setSegs(E.normSegs(p), {src:'raw'}); goTab('live', true); say('目前只有語調與臉部。需要逐句分析時，請回到「選影片」轉成逐字稿。');
 }
 
 async function geminiVideo(key, model, vid, from, to, prompt, signal){
@@ -331,8 +334,10 @@ var AVG = [['語調', [['vol', '音量'], ['f0', '音高'], ['swing', '語調起
 function hasAv(){ return Object.keys(S.av).length > 0; }
 function avBase(){ if(!AV.bs || AV.dirty){ AV.bs = A.base(S.av, mine(), true); AV.dirty = false; AV.bt = Date.now(); } return AV.bs; }
 function buildAv(){
-  var b = $('av'); if(!b) return; AV.dirty = true; var on = A.active(), smp = S.src === 'sample', fl = !!S.file, sel = '<label class="small">看哪張臉 <select id="avPick"><option value="big">最大的</option><option value="left">最左邊</option><option value="right">最右邊</option></select></label>';
-  b.innerHTML = '<div class="avh"><b>語調・嘴巴・臉部</b><span id="avNote" class="small"></span><span class="grow"></span>' +
+  var b = $('av'); if(!b) return; AV.dirty = true; b.hidden = !(S.src === 'sample' || S.file || S.vid); if(b.hidden){ b.innerHTML = ''; return; }
+  var yt = S.src !== 'sample' && !S.file, box = '<div class="avo"><label><input type="checkbox" id="avOn"' + (avOn() ? ' checked' : '') + '>分析音量、音高、嘴型、臉部動作</label><p class="avw">⚠ ' + (S.src === 'sample' ? '範例是虛構的，數值為模擬。' : yt ? '<b>勾選前請注意：</b>這會擷取本分頁播放的聲音和畫面，可能不符合 YouTube 的開發者政策。請只用於你有權分析的影片；要公開或商業使用時，請改用上傳檔案。' : '請確認你有權使用這個檔案。') + '只量動作大小，不能判定情緒或真假。<button class="linkbtn" data-act="warn">使用警語</button></p></div>';
+  if(!avOn()){ b.innerHTML = box; return; } var on = A.active(), smp = S.src === 'sample', fl = !!S.file, sel = '<label class="small">看哪張臉 <select id="avPick"><option value="big">最大的</option><option value="left">最左邊</option><option value="right">最右邊</option></select></label>';
+  b.innerHTML = box + '<div class="avh"><b>語調・嘴巴・臉部</b><span id="avNote" class="small"></span><span class="grow"></span>' +
     (smp ? '' : fl ? (FILE && FILE.kind === 'video' ? sel : '') : on ? sel + '<button class="ibtn danger" data-act="avStop">停止收集</button>' : '<button class="' + (hasAv() ? 'ibtn' : 'btn') + '" data-act="avAsk">' + (hasAv() ? '繼續同步' : '開始同步顯示') + '</button>') + '</div>' +
     '<div class="avg"><canvas id="avFace" width="240" height="280" role="img" aria-label="臉部與嘴巴描線"></canvas><div class="avb">' + AVG.map(function(g){ return '<div><em>' + g[0] + '</em>' + g[1].map(function(x){ return '<div class="lr c-av" title="' + (A.READ[x[0]] || '和這個人自己的平常狀態相比') + '"><span>' + x[1] + '</span><i><u id="a-' + x[0] + '"></u></i></div>'; }).join('') + '</div>'; }).join('') + '</div><canvas id="avLane"></canvas></div>' +
     '<p class="avr" id="avRel"></p>';
@@ -390,7 +395,7 @@ function avFrame(r){
 function smooth(n){ var p = AV.now && performance.now() - AV.nt < 450 ? AV.now : null; if(p) A.K.forEach(function(k){ if(typeof n[k] === 'number' && typeof p[k] === 'number') n[k] = p[k] * .35 + n[k] * .65; }); return n; }
 // 上傳的影片：直接看播放器畫面，不用分享分頁
 setInterval(function(){
-  if(PL.mode !== 'file' || !FILE || V.tab !== 'live' || !PL.yt || PL.yt.getPlayerState() !== 1) return;
+  if(PL.mode !== 'file' || !FILE || !avOn() || V.tab !== 'live' || !PL.yt || PL.yt.getPlayerState() !== 1) return;
   var el = PL.el, t = el.currentTime, b = Math.round(t * A.HZ), r = null, v = S.av[b] || [];
   if(FILE.face && el.videoWidth && el.readyState >= 2){ try{ r = A.look(FILE.face, el, AV.pick); }catch(e){} }
   if(r){ AV.n = r.n; if(r.lm){ AV.lm = r.lm; AV.lt = performance.now(); AV.ar = r.ar; } if(!hasFace(b)) putFace(b, r.face); if(FILE.seen) FILE.seen[b] = 1; }
@@ -486,6 +491,7 @@ function reportBody(){
 }
 function avData(me){ var bs = A.base(S.av, me); return {bs:bs, rel:A.relate(S.av, me, segV, segN), pct:bs.tot ? Math.round(bs.got / bs.tot * 100) : 0, fp:bs.got ? Math.round(bs.face / bs.got * 100) : 0}; }
 function avReport(me){
+  if(!avOn()) return isRaw() ? '<p>沒有勾選「分析音量、音高、嘴型、臉部動作」，所以沒有內容。</p>' : '';
   var h = '<h2>語調、嘴巴與臉部的關聯</h2>'; if(!hasAv()) return h + '<p>還沒有資料。請在「即時分析」按「開始同步顯示」，或改用上傳的影片、聲音。</p>';
   var d = avData(me), bs = d.bs, end = S.segs[S.segs.length - 1].e, N = 240, sy = d.rel[0];
   h += '<p>' + (S.src === 'sample' ? '<b>範例的數值是模擬的。</b>' : '') + '已收集此人發言時間的 ' + d.pct + '%，其中 ' + d.fp + '% 偵測到臉。' + (sy.ok && sy.r < .2 ? '<b>嘴型和聲音對不上，畫面中的臉可能不是說話的人，以下臉部資料請勿採用。</b>' : '') + '</p>';
@@ -512,7 +518,7 @@ function mdReport(){
   L.push('## 四個面向的標記數', '| 面向 | 合計 |', '|---|---|'); Object.keys(E.LENS).forEach(function(k){ L.push('| ' + E.LENS[k].name + ' | ' + st.lens[k] + ' |'); }); L.push('');
   if(st.enough) L.push('每 100 字 ' + r1(st.density) + ' 個情境細節；可查證比例 ' + (st.verify == null ? '—' : Math.round(st.verify) + '%') + '。', '');
   L.push('## 情緒表達', E.KINDS.filter(function(k){ return st.emo[k]; }).map(function(k){ return k + ' ' + st.emo[k] + ' 句'; }).concat('平穩 ' + st.emo[E.CALM] + ' 句').join('、') + '。這是說出口的情緒，不代表內心感受。', '');
-  if(hasAv()){ var ad = avData(f.me); L.push('## 語調、嘴巴與臉部的關聯', (S.src === 'sample' ? '（範例的數值是模擬的）' : '') + '已收集 ' + ad.pct + '%，其中 ' + ad.fp + '% 偵測到臉。', '', '| 比較項目 | 關聯 | r |', '|---|---|---|'); ad.rel.forEach(function(x){ L.push('| ' + x.a + ' ↔ ' + x.b + ' | ' + (x.ok ? x.word + ' | ' + x.r.toFixed(2) : x.why + ' | —') + ' |'); }); L.push('', '相關只代表常一起變化，不能推論內心感受或真假。', ''); }
+  if(hasAv() && avOn()){ var ad = avData(f.me); L.push('## 語調、嘴巴與臉部的關聯', (S.src === 'sample' ? '（範例的數值是模擬的）' : '') + '已收集 ' + ad.pct + '%，其中 ' + ad.fp + '% 偵測到臉。', '', '| 比較項目 | 關聯 | r |', '|---|---|---|'); ad.rel.forEach(function(x){ L.push('| ' + x.a + ' ↔ ' + x.b + ' | ' + (x.ok ? x.word + ' | ' + x.r.toFixed(2) : x.why + ' | —') + ' |'); }); L.push('', '相關只代表常一起變化，不能推論內心感受或真假。', ''); }
   if(sm){ L.push('## 前後對不上的說法'); if(!sm.inconsistent.length) L.push('沒有找到明顯對不上的說法。'); sm.inconsistent.forEach(function(x, i){ L.push((i + 1) + '. ' + Q(x.a) + ' ↔ ' + Q(x.b) + '：' + x.why + (x.maybe ? '（可能的合理解釋：' + x.maybe + '）' : '')); }); L.push('', '## 優先查證'); sm.verify.forEach(function(x){ L.push('- ' + Q(x.id) + '：' + x.how); }); L.push('', '## 可以追問的問題'); sm.ask.forEach(function(x){ L.push('- ' + x); }); L.push(''); }
   L.push('## 逐句標記', '| 時間 | 原句 | 類型 | 標記 |', '|---|---|---|---|'); f.me.forEach(function(x){ var a = S.an[x.id]; L.push('| ' + T(x) + ' | ' + mdCell(x.text) + ' | ' + a.type + ' | ' + mdCell(a.tags.map(function(t){ return E.CODES[t.code].name + '「' + t.quote + '」'; }).join('、')) + ' |'); });
   L.push('', '## 學理依據'); E.REFS.forEach(function(r){ L.push('- ' + r.t + (r.u ? ' ' + r.u : '') + '（' + r.n + '）'); }); L.push('', '## 限制'); E.LIMITS.forEach(function(x){ L.push('- ' + x); }); return L.join('\n') + '\n';
@@ -543,6 +549,8 @@ var WARN_HTML = '<h2>⚠ 使用警語</h2><ul>' +
   '<li>請分析公開影片，或已取得當事人同意的內容，並留意著作權、肖像與個資規定。本工具不是法律或心理專業意見。</li>' +
   '<li>逐字稿和標記只存在這台裝置的瀏覽器。使用 AI 時，影片網址、上傳檔案的聲音或逐字稿會直接傳給你選的 AI 服務，可能產生費用。上傳的影片畫面不會離開你的電腦。</li>' +
   '<li>臉部與語調功能只量測動作大小，不能判定真實情緒，也不會辨識身分。影像和聲音只在這台電腦處理，不上傳、不保存；偵測元件由 jsDelivr 和 Google 的網站下載。</li>' +
+  '<li>「分析音量、音高、嘴型、臉部動作」用在 YouTube 影片時，可能不符合 YouTube 的開發者政策，所以預設不勾選。請自行確認你有權分析該影片；公開或商業使用時，請改用上傳檔案。</li>' +
+  '<li>使用本工具播放 YouTube 影片，表示你同意受 <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">YouTube 服務條款</a>約束。資料處理方式請看 <a href="privacy.html">隱私權與條款</a>。</li>' +
   '<li>範例的人物、公司與數字都是虛構的。本工具為非官方工具，與 YouTube、Google Gemini、OpenAI、Anthropic 等無隸屬或合作關係，名稱為其所有者的商標。</li></ul>';
 function showWarn(){ openModal(WARN_HTML + '<div class="vstack"><button class="btn" data-act="close">我知道了</button></div>'); }
 function sec(id, title, val, body){ return '<details class="set-sec" data-sec="' + id + '"><summary><span class="sst">' + title + '</span><span class="ssv">' + esc(val) + '</span></summary><div class="set-body">' + body + '</div></details>'; }
@@ -552,7 +560,7 @@ function openSettings(force){
     sec('ai', '🤖 AI 設定', TOOL_AI.status(), TOOL_AI.settingsHTML() + '<p class="small">讀取 YouTube 一定要選 Gemini。金鑰可到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 申請。公用電腦用完請清除金鑰。</p>') +
     sec('data', '💾 資料', '只存在這台裝置', '<p class="small">備份檔包含逐字稿和標記，不含金鑰。</p><div class="vstack"><button class="btn" data-act="backup">下載備份檔</button><button class="btn alt" data-act="restore">從備份檔還原</button><button class="btn red" data-act="wipe">清除全部資料</button></div><input type="file" id="restoreFile" accept=".json,application/json" hidden>') +
     sec('view', '🔠 顯示', xl ? '大字' : '標準字', '<div class="vstack"><button class="btn' + (xl ? ' alt' : '') + '" data-fontsize="m">標準字</button><button class="btn' + (xl ? '' : ' alt') + '" data-fontsize="xl">大字</button></div>') +
-    sec('about', 'ℹ 關於本工具', '', '<p>創作者 Mark Tsai（蔡豐全）<br><a href="manual.html#creator">創作者資料與聯絡方式</a></p><div class="vstack"><a class="btn alt" href="manual.html">📖 操作手冊</a><button class="btn alt" data-act="warn">⚠ 使用警語</button>' +
+    sec('about', 'ℹ 關於本工具', '', '<p>創作者 Mark Tsai（蔡豐全）<br><a href="manual.html#creator">創作者資料與聯絡方式</a></p><div class="vstack"><a class="btn alt" href="manual.html">📖 操作手冊</a><button class="btn alt" data-act="warn">⚠ 使用警語</button><a class="btn alt" href="privacy.html">🔒 隱私權與條款</a>' +
       (standalone ? '' : '<button class="btn alt" data-act="install">📲 加入主畫面</button>') + '</div><p class="small" style="margin-top:.5rem">訪客數 <img src="' + COUNTER + '" alt="訪客次數" height="20" loading="lazy" style="vertical-align:middle"></p>') +
     '<div class="vstack"><button class="btn" data-act="close">關閉</button></div>');
   var open = lsJson('fold', []); document.querySelectorAll('.set-sec').forEach(function(d){ d.open = d.dataset.sec === force || open.indexOf(d.dataset.sec) >= 0; d.addEventListener('toggle', saveFold); });
@@ -572,7 +580,7 @@ function render(){
   $('app').innerHTML = '<header class="bar"><h1>口語陳述心理分析<small>鎖定一個人，逐句看他說了什麼、怎麼說</small></h1><a class="ibtn" href="manual.html">📖 手冊</a><button class="ibtn" data-act="settings">⚙ 常用設定</button></header>' +
     '<p class="warn-line">這不是測謊工具，結果不能用來認定誰說謊。<button data-act="warn">使用警語</button></p><nav class="tabs" role="tablist">' + TABS.map(function(t){ return '<button role="tab" data-go="' + t[0] + '" aria-selected="' + (V.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</nav>' +
     TABS.map(function(t){ return '<section class="panel" data-p="' + t[0] + '" id="panel-' + t[0] + '"' + (V.tab === t[0] ? '' : ' hidden') + '></section>'; }).join('') +
-    '<footer class="foot"><a href="manual.html">操作手冊</a><a href="manual.html#creator">創作者</a><button class="linkbtn" data-act="warn">使用警語</button></footer>';
+    '<footer class="foot"><a href="manual.html">操作手冊</a><a href="manual.html#creator">創作者</a><a href="privacy.html">隱私權與條款</a><a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">YouTube 服務條款</a><button class="linkbtn" data-act="warn">使用警語</button><p>© 2026 Mark Tsai（蔡豐全）。保留所有權利，可免費使用。</p></footer>';
   fill();
 }
 function renderLive(){ if(V.tab !== 'live') return; drawPick(); drawSheet(); }
@@ -605,6 +613,7 @@ var ACT = {
   rename:function(){ openModal('<h2>改名或合併人物</h2><p class="small">把兩個人改成同一個名字，就會合併。</p>' + speakers().map(function(x){ return '<label class="fld">' + esc(x.k) + '（' + x.n + ' 句）<input data-ren="' + esc(x.k) + '" value="' + esc(x.k) + '" maxlength="30"></label>'; }).join('') + '<div class="vstack"><button class="btn" data-act="renGo">儲存</button><button class="btn alt" data-act="close">取消</button></div>'); },
   renGo:function(){ if(V.busy){ toast('分析進行中，請稍候'); return; } var m = {}, n = speakers().length; document.querySelectorAll('[data-ren]').forEach(function(i){ m[i.dataset.ren] = i.value.trim() || i.dataset.ren; }); var sp = {}; S.segs.forEach(function(x){ x.spk = m[x.spk]; }); Object.keys(S.spk).forEach(function(k){ var t = m[k] || k; if(!sp[t]) sp[t] = S.spk[k]; }); S.spk = sp; S.target = m[S.target]; if(speakers().length !== n) S.sum = null; save(); closeModal(); renderLive(); },
   avAsk:function(){
+    if(!avOn()) return;
     if(!S.vid){ toast('需要先有 YouTube 影片'); return; } if(PL.mode !== 'yt'){ toast('影片要能在這裡播放才能收集'); return; }
     openModal('<h2>同步顯示語調、嘴巴與臉部</h2><p>YouTube 不讓網頁直接讀取畫面和聲音，所以要請你同意分享這個分頁。不想分享的話，可以改用<b>上傳影片或聲音</b>。</p>' + (A.can() ? '<ol><li>按下「開始」後，瀏覽器會問要不要分享，請選<b>這個分頁</b>。</li><li>勾選<b>一併分享分頁音訊</b>，沒勾就沒有語調資料。</li><li>影片會開始播放，請讓它播到你要分析的地方，中途不要捲到看不見影片。</li></ol><p class="small">影像和聲音只在你的電腦裡即時換算成數字，不會上傳，也不會存下畫面或錄音。第一次要下載約 14 MB 的偵測元件。</p><p class="small">它量的是看得到、聽得到的動作，不能判定內心感受。</p><div class="vstack"><button class="btn" data-act="avGo">開始</button><button class="btn alt" data-act="close">取消</button></div>' : '<p>這個功能需要<b>電腦版 Chrome 或 Edge</b>，手機和其他瀏覽器還不支援。</p><p class="small">可以在電腦收集後下載備份檔，再到手機還原來看。</p><div class="vstack"><button class="btn" data-act="close">知道了</button></div>')); },
   avGo:function(){ avStart(); }, avStop:function(){ A.stop(); AV.lm = null; AV.dirty = true; save(); buildAv(); },
@@ -633,7 +642,8 @@ document.addEventListener('click', function(ev){
 });
 document.addEventListener('change', function(ev){
   var t = ev.target;
-  if(t.id === 'avPick'){ AV.pick = t.value; AV.lm = null; if(FILE && FILE.kind === 'video'){ Object.keys(S.av).forEach(function(b){ putFace(b, null); }); clearInterval(FILE.tm); if(FILE.sv) FILE.sv.pause(); FILE.scan = 0; FILE.pos = 0; scanFace(FILE, S); note(); } }
+  if(t.id === 'avOn'){ S.avOn = t.checked; if(!t.checked && A.active()){ A.stop(); AV.lm = null; AV.now = null; } save(); buildAv(); if($('avOn')) $('avOn').focus(); }
+  else if(t.id === 'avPick'){ AV.pick = t.value; AV.lm = null; if(FILE && FILE.kind === 'video'){ Object.keys(S.av).forEach(function(b){ putFace(b, null); }); clearInterval(FILE.tm); if(FILE.sv) FILE.sv.pause(); FILE.scan = 0; FILE.pos = 0; scanFace(FILE, S); note(); } }
   else if(t.id === 'optAll'){ V.all = t.checked; lsSet('all', V.all ? '1' : '0'); drawSheet(); } else if(t.id === 'optOnly'){ V.only = t.checked; lsSet('only', V.only ? '1' : '0'); drawSheet(); }
   else if(t.dataset.reassign){ var x = seg(t.dataset.reassign), v = t.value; if(V.busy){ t.value = x.spk; toast('分析進行中，請稍候'); return; } if(v === '+'){ v = (window.prompt('新人物的名稱') || '').trim().slice(0, 30); if(!v){ t.value = x.spk; return; } } x.spk = v; S.edits++; S.sum = null; save(); renderLive(); }
 });
