@@ -1,0 +1,16 @@
+{
+  "name": "口語陳述心理分析",
+  "short_name": "口語分析",
+  "description": "貼上 YouTube 網址，鎖定一位說話的人，依心理學研究逐句標記說話內容的特徵，並輸出附文獻的報告",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#E9EDF2",
+  "theme_color": "#24324A",
+  "lang": "zh-TW",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

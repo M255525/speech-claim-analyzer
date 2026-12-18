@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>口語陳述心理分析・操作手冊</title>
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root{--ink:#1B2333;--sub:#566174;--bg:#E9EDF2;--line:#CDD5E0;--main:#24324A;--accent:#2B5FB8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif;font-size:17px;line-height:1.75}
+main{max-width:800px;margin:0 auto;padding:20px 16px 48px}
+h1,h2{font-family:'Noto Serif TC','PMingLiU',serif;line-height:1.35;color:var(--main)}h1{font-size:30px;margin:0 0 6px}h2{font-size:22px;margin:4px 0 8px}
+section{background:#fff;border-radius:8px;border:1px solid var(--line);padding:14px 20px;margin-top:14px;overflow-wrap:anywhere}
+a{color:var(--accent);font-weight:700}li{margin:6px 0}ol,ul{padding-left:1.4em}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{border-bottom:1px solid var(--line);padding:6px;text-align:left;vertical-align:top}thead th{background:var(--main);color:#fff}.tw{overflow-x:auto}
+</style>
+</head>
+<body><main>
+<h1>口語陳述心理分析・操作手冊</h1>
+<p><a href="index.html">← 回到工具</a></p>
+<section><h2>這是什麼</h2><p>貼上 YouTube 網址，鎖定影片裡的一個人，工具會跟著播放進度，把他說的每一句話標出特徵：有沒有時間地點等細節、能不能查證、用了哪些說服話術。最後輸出一份附心理學文獻的報告。</p><p><b>它不是測謊工具。</b>現有研究不支持從影片判斷一個人有沒有說謊，所以工具不會給「說謊機率」。</p></section>
+<section><h2>怎麼用</h2><ol>
+<li><b>先看範例：</b>在「1 選影片」按「載入範例」，再按播放。</li>
+<li><b>設定金鑰：</b>按 ⚙ 常用設定 → AI 設定，AI 服務選 Gemini，貼上 API 金鑰（使用 AI 服務的通行密碼，可到 Google AI Studio 申請）。</li>
+<li><b>讀取影片：</b>貼上公開的 YouTube 網址，按「開始讀取影片」。長影片請填結束時間，工具會每 10 分鐘讀一段。</li>
+<li><b>鎖定人物：</b>在「2 即時分析」選要分析的人。認錯人時，可以改單句的人物，或用「改名或合併人物」。</li>
+<li><b>AI 深入分析：</b>一開始是關鍵詞規則的標記，比較粗略。按這個按鈕後，AI 會逐句重新標記，並比對前後說法。</li>
+<li><b>人工檢查：</b>點時間可以跳回影片。標記不對就按 ×，報告會記錄修正了幾處。</li>
+<li><b>輸出報告：</b>在「3 報告」下載網頁、存成 PDF，或複製成 Markdown（可貼到 Obsidian）。</li></ol></section>
+<section><h2>沒有金鑰也能用</h2><ul><li>到 YouTube 影片說明欄開啟「顯示轉錄稿」，複製後貼到工具。這種稿子通常沒有分人物，要自己改。</li><li>按「複製提示詞給 Gemini」，貼到 Gemini 網頁版，再把回覆整段貼回來。</li><li>逐句標記也可以用「複製提示詞」和「貼回 AI 回覆」完成。</li></ul></section>
+<section><h2>四種顏色代表什麼</h2><div class="tw"><table><thead><tr><th>面向</th><th>看什麼</th><th>要注意</th></tr></thead><tbody>
+<tr><td>現實監控（綠）</td><td>時間、空間、感官、感受等情境細節</td><td>準備過的講稿或不熟的題目，細節本來就會不同</td></tr>
+<tr><td>可驗證性（藍）</td><td>有沒有數字、文件等查得到的細節</td><td>查得到不等於正確，還是要真的去查</td></tr>
+<tr><td>語言線索（黃）</td><td>負面情緒詞、保留語氣</td><td>研究效果偏小；說「可能」「大概」不代表說謊</td></tr>
+<tr><td>說服話術（紅）</td><td>權威、稀缺、社會認同、互惠等</td><td>話術和真假無關，合法行銷也常使用</td></tr></tbody></table></div></section>
+<section><h2>報告的數字怎麼算</h2><ul><li><b>情境細節：</b>（時間＋空間＋感官＋感受的標記數）÷ 字數 × 100。</li><li><b>可查證比例：</b>可查證細節 ÷（可查證細節＋難以查證）。</li><li><b>段落比較：</b>把同一個人的發言依句數分成 2 到 4 段，只和他自己比。</li><li>少於 12 句或 250 字時不計算。這個門檻是本工具自訂的，不是研究標準。</li></ul></section>
+<section><h2>常見問題</h2><ul>
+<li><b>影片讀取失敗？</b>確認影片是公開的，金鑰有效，也沒有超過用量。</li>
+<li><b>影片不能播放？</b>有些影片不允許在其他網站播放，工具會改成計時播放，標記仍會逐句出現。</li>
+<li><b>時間對不準？</b>AI 產生的時間可能差幾秒，請以影片為準。</li>
+<li><b>可以分析直播嗎？</b>目前不行，要等直播結束並公開影片。</li>
+<li><b>會收費嗎？</b>本工具免費。AI 服務可能依你的金鑰方案計費。</li></ul></section>
+<section><h2>⚠ 使用警語</h2><ul><li>結果不能用來判定任何人說謊，也不要用在錄取、考核、法律或公開指控。</li><li>文獻多為英語、德語研究，中文標記尚未經過信效度驗證。</li><li>逐字稿、人物分辨與 AI 標記都可能出錯。</li><li>請分析公開影片或已取得同意的內容，並留意著作權、肖像與個資規定。</li><li>資料只存在你的瀏覽器；使用 AI 時，影片網址或逐字稿會傳給你選的 AI 服務。</li><li>本工具為非官方工具，與 YouTube、Google 及各 AI 公司無隸屬或合作關係。</li></ul></section>
+<section id="creator">
+<h2>創作者</h2>
+<div class="mk-creator">
+<style>.mk-creator{line-height:1.75}.mk-creator h3{margin:14px 0 6px;font-size:1.05em}.mk-creator table{width:100%;border-collapse:collapse;font-size:.95em}.mk-creator td,.mk-creator th{text-align:left;padding:5px 6px;border-bottom:1px solid rgba(128,128,128,.3);vertical-align:top}.mk-creator th{white-space:nowrap}.mk-creator ul{margin:4px 0;padding-left:1.4em}.mk-creator .mk-tags{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.mk-creator .mk-tags span{border:1px solid rgba(128,128,128,.45);border-radius:999px;padding:1px 10px;font-size:.9em}</style>
+<p><b>Mark Tsai（蔡豐全）</b>為深耕創業輔導與數位轉型領域的顧問與講師，長期擔任勞動力發展署創業顧問與多項政府計畫的顧問、業師與評審委員，協助中小企業導入數據分析與 AI 工具、申請政府補助計畫，並具備跨境電商實務與講師培訓的豐富經驗。本工具是其推廣 AI 工具運用於教學與課程情境的作品之一。</p>
+<p>聯絡信箱：<a href="mailto:tsaimark@gmail.com">tsaimark@gmail.com</a></p>
+<h3>專長</h3>
+<div class="mk-tags"><span>銷售數據分析</span><span>AI 工具運用</span><span>政府補助計畫申請</span><span>創業</span><span>跨境電商</span></div>
+<h3>證照</h3>
+<table>
+<thead><tr><th>年度</th><th>證照</th></tr></thead>
+<tbody>
+<tr><td>2013</td><td>青創總會 創業輔導顧問師班</td></tr>
+<tr><td>2014</td><td>青創總會 網路行銷講師培訓班</td></tr>
+<tr><td>2016</td><td>阿里巴巴 P4P 認證講師</td></tr>
+<tr><td>2017</td><td>iCap 訓練規劃與評量職能基準課程</td></tr>
+<tr><td>2023</td><td>iCap 職能導向課程申請認證實作班</td></tr>
+<tr><td>2025</td><td>iPAS AI 應用規劃師－初級</td></tr>
+<tr><td>2025</td><td>新北市社會局 社區數位陪伴員</td></tr>
+</tbody>
+</table>
+<h3>經歷</h3>
+<ul>
+<li>勞動力發展署桃竹苗分署 創業顧問（2017－迄今）</li>
+<li>勞動力發展署（北北基）小型企業人力提升計畫 顧問（2019－迄今）</li>
+<li>勞動力發展署（桃竹苗）小型企業人力提升計畫 顧問（2019－迄今）</li>
+<li>農業部農業科技司「科技農企業雙軸轉型躍升發展」科技計畫 業師（2025－2026）</li>
+<li>勞動力發展署 企業人力資源提升計畫 審查委員（2024）</li>
+<li>勞動力發展署 職前訓練評鑑計畫 委員（2022）</li>
+<li>勞動部桃竹苗分署 桃竹苗區域運籌人力資源整合服務計畫 顧問（2022－2023）</li>
+<li>經濟部中小企業處 SBIR 海選專案 評審委員（2019－2024）</li>
+<li>勞動力發展署 數位學習課程清單審查會議 審查委員（2024－2025）</li>
+<li>輔仁大學創新跨領域學院 課務委員（2024－2025）</li>
+<li>台北市進出口商業同業公會 跨境電商生態村 顧問</li>
+<li>台灣網商協會 顧問</li>
+<li>中華職能開發策進會 顧問（2018－2020）</li>
+<li>新北市汽車美容人員職業工會 顧問（2023－迄今）</li>
+<li>中華網路行銷講師協會 顧問（2022－迄今）</li>
+<li>新北市社企電商基地 輔導顧問（2018－2020）</li>
+<li>阿里巴巴國際站平台 認證講師（2016）</li>
+<li>巨匠電腦 跨境電子商務班 講師（2016－2017）</li>
+</ul>
+</div>
+</section>
+<p style="text-align:center;font-size:14px;color:var(--sub);margin-top:18px">手冊訪客數 <img src="https://visitor-badge.laobi.icu/badge?page_id=m255525.speechclaimanalyzer.manual" alt="訪客次數" height="20" style="vertical-align:middle"></p>
+</main></body></html>

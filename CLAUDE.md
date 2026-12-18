@@ -1,0 +1,21 @@
+# speech-claim-analyzer — 口語陳述心理分析
+
+貼 YouTube 網址 → Gemini 產生分人物的逐字稿 → 鎖定一人 → 跟著播放逐句標記 → 輸出附文獻的報告。
+
+## 不可違反的原則
+- **不輸出說謊機率、誠實分數、人格或動機判斷。** `engine.js` 的 `RULE_TXT`（提示詞）與 `noVerdict()`（過濾 AI 文字）都要保留。
+- AI 標記的引文必須真的出現在原句，否則 `cleanAi()` 會丟掉。
+- 沒有金鑰也要能用：規則標記、複製提示詞、貼回。
+
+## 架構
+- 純靜態：`index.html`（CSS）＋`engine.js`（`window.SCA`，node 可 require：解析、規則、統計、提示詞、範例、文獻）＋`app.js`（畫面、播放器、AI 流程）＋`ai.js`（BYOK，從 shop-monthly-checkup 複製；Gemini 模型清單與 max_tokens 有改）＋`watermark.js`＋`feedback.js`＋PWA。
+- 讀影片：`geminiVideo()` 先用 `generateContent`＋`fileData.fileUri`，400／404 時改用 `interactions`。有結束時間時每 600 秒一段；回覆被截斷會從最後一句接續；`fixOffset()` 統一片段時間。
+- 播放器：YouTube IFrame API；範例、file:// 或不能嵌入時改用計時播放。
+- localStorage 前綴 `sca.`：`state`、`tab`、`all`、`only`、`fold`、`fsize`、`warnSeen`、`marquee`、`ai`。備份 JSON `app:'speech-claim-analyzer'`，不含金鑰。
+- 整段指標門檻：12 句、250 字（自訂）。
+
+## 標準五件套
+跑馬燈（每秒 90px、最短 10 秒）、⚙ 常用設定、首訪警語、`manual.html`（改 `tools/manual_body.html` 再組合，`{{CREATOR}}` 換成創作者區塊）、PWA＋訪客計數（`m255525.speechclaimanalyzer`）。改版要把 `service-worker.js` 的 `CACHE_NAME` 尾數 +1。
+
+## 測試
+`node tools/test_engine.mjs`；`python3 tools/e2e.py [截圖資料夾]`（Playwright，AI 與 YouTube 用假資料）。

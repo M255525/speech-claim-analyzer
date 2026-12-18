@@ -1,0 +1,20 @@
+import { createRequire } from 'module'; import assert from 'assert';
+const E = createRequire(import.meta.url)('../engine.js'); let n = 0; const eq = (a, b, m) => { assert.deepStrictEqual(a, b, m); n++; }, ok = (a, m) => { assert.ok(a, m); n++; };
+for (const u of ['https://www.youtube.com/watch?v=abcdefghijk&t=3s', 'https://youtu.be/abcdefghijk?si=x', 'https://m.youtube.com/watch?app=desktop&v=abcdefghijk', 'youtube.com/shorts/abcdefghijk', 'https://www.youtube.com/live/abcdefghijk?feature=share', 'abcdefghijk']) eq(E.videoId(u), 'abcdefghijk', u);
+for (const u of ['', 'https://evil.com/watch?v=abcdefghijk', 'https://www.youtube.com/@abc', 'javascript:alert(1)']) eq(E.videoId(u), '', u);
+eq(E.parseTime('1:02:03'), 3723); eq(E.parseTime('2:05'), 125); eq(E.parseTime('00:00:01,500'), 1.5); eq(E.parseTime('12s'), 12); ok(isNaN(E.parseTime('x'))); eq(E.fmt(3723), '1:02:03'); eq(E.fmt(65), '1:05');
+let s = E.parseTranscript('0:05\n大家好。今天很熱！\n0:12\n我們開始吧'); eq(s.length, 3); eq(s[0].t, 5); ok(s[1].t > 5 && s[1].t < 12); eq(s[2].t, 12);
+s = E.parseTranscript('1\n00:00:01,000 --> 00:00:03,000\n王先生：你好。\n\n2\n00:00:03,000 --> 00:00:05,000\n謝謝'); eq(s.map(x => [x.t, x.e, x.spk, x.text]), [[1, 3, '王先生', '你好。'], [3, 5, '王先生', '謝謝']]);
+s = E.parseTranscript('甲：你好。\n乙：您好，請坐。'); eq(s.map(x => x.spk), ['甲', '乙']); ok(s[1].t > 0);
+s = E.parseTranscript('```json\n{"segments":[{"t":"0:01","e":"0:02","s":"講者A","x":"一"},{"t":"0:03","s":"講者B","x":"二'); eq(s.length, 1, 'truncated');
+eq(E.salvage('{"items":[{"id":"a","q":"x}]"},{"id":"b"', 'items').items.length, 1); ok(E.salvage('{"items":[{"id":"a"', 'items').cut);
+eq(E.fixOffset([{ t: '0:05', e: '0:07' }], 600)[0].t, 605); eq(E.fixOffset([{ t: '10:05' }], 600)[0].t, '10:05');
+const a = E.ruleAnalyze('我們保證三個月回本，絕對沒有問題。'); eq(a.type, '承諾'); ok(a.tags.some(t => t.code === 'PS_ABS' && t.quote === '保證'));
+let c = E.cleanAi({ type: '亂', tags: [{ code: 'VA_YES', quote: '12家', why: '他明顯在說謊' }, { code: 'VA_YES', quote: '不存在' }, { code: 'toString', quote: '12家' }] }, '有12家店'); eq(c.tags.length, 1); eq(c.tags[0].why, E.CODES.VA_YES.why); eq(c.dropped, 2); eq(c.type, '其他');
+const d = E.sample(), an = {}; d.segs.forEach(x => an[x.id] = E.ruleAnalyze(x.text)); const me = d.segs.filter(x => x.spk === d.target), st = E.stats(me, an);
+ok(d.summary.inconsistent[0].a && d.summary.inconsistent[0].b && d.summary.verify.every(v => v.id)); ok(st.enough); eq(E.blocks(me, an).length, 2);
+for (const x of d.segs) for (const t of an[x.id].tags) ok(x.text.includes(t.quote));
+eq(E.cleanSummary({ inconsistent: [{ a: 's1', b: 's999', why: 'x' }], ask: ['他為什麼說謊？', '可以提供資料嗎？'] }, d.segs).inconsistent.length, 0);
+// 同一句重複判斷結果要一致（全域正規表示式不可殘留狀態）
+for (const x of d.segs) eq(E.ruleAnalyze(x.text), an[x.id]);
+console.log('ok', n); for (const x of me) console.log(x.id, E.fmt(x.t), an[x.id].type, an[x.id].tags.map(t => E.CODES[t.code].name + '「' + t.quote + '」').join(' ')); console.log(st);

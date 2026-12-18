@@ -1,0 +1,73 @@
+# 端對端測試：AI、YouTube、公告都攔截成假資料，不連外網。
+import json, os, re, subprocess, sys, time
+from playwright.sync_api import sync_playwright
+root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..')); shots = sys.argv[1] if len(sys.argv) > 1 else None
+srv = subprocess.Popen([sys.executable, '-m', 'http.server', '8951', '-d', root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1)
+U = 'http://localhost:8951/index.html'; n = 0; errs = []; calls = []
+def ok(c, m):
+    global n
+    assert c, m
+    n += 1
+YT = '''window.YT={Player:function(id,o){var s=this,t=0,st=2;document.getElementById(id).textContent='MOCK';s.getCurrentTime=function(){return t};s.getPlayerState=function(){return st};s.seekTo=function(x){t=x};s.playVideo=function(){st=1};s.pauseVideo=function(){st=2};window._yt=s;setTimeout(o.events.onReady,10)}};setTimeout(onYouTubeIframeAPIReady,10)'''
+def ai(r):
+    b = json.loads(r.request.post_data); calls.append((r.request.url, b, r.request.headers)); parts = b['contents'][0]['parts']; p = parts[-1]['text']
+    if 'fileData' in parts[0]:
+        off = parts[0].get('videoMetadata', {}).get('startOffset', '0s')
+        if off == '0s': o = {'speakers': [{'id': '講者A', 'desc': '主持人'}, {'id': '講者B', 'desc': '<img src=x onerror=alert(1)>'}], 'segments': [{'t': '0:01', 'e': '0:03', 's': '講者A', 'x': '請問有幾家店？'}, {'t': '0:04', 'e': '0:08', 's': '講者B', 'x': '我們有12家店。<b>x</b>'}]}
+        else: o = {'speakers': [], 'segments': [{'t': '0:05', 'e': '0:09', 's': '講者B', 'x': '其實是9家，專家都說很好。'}]}
+    elif '要分析的句子' in p:
+        ids = re.findall(r'^(s\d+)｜(.*)$', p, re.M)
+        o = {'items': [{'id': i, 'type': '事實', 'tags': [{'code': 'VA_YES', 'quote': t[2:6], 'why': '有數字'}, {'code': 'VA_YES', 'quote': '捏造的引文', 'why': 'x'}], 'check': '查官網'} for i, t in ids]}
+    else: o = {'overview': '發言簡短。', 'inconsistent': [{'a': 's2', 'b': 's3', 'why': '店數不同', 'maybe': '時間點不同'}], 'verify': [{'id': 's2', 'how': '查官網門市'}], 'ask': ['差別是什麼？', '他為什麼說謊？']}
+    r.fulfill(status=200, headers={'access-control-allow-origin': '*'}, json={'candidates': [{'content': {'parts': [{'text': json.dumps(o, ensure_ascii=False)}]}}]})
+def route(r):
+    u = r.request.url
+    if u.startswith('http://localhost:8951') or u.startswith('blob:') or u.startswith('data:'): return r.continue_()
+    if r.request.method == 'OPTIONS': return r.fulfill(status=204, headers={'access-control-allow-origin': '*', 'access-control-allow-headers': '*'})
+    if 'generativelanguage' in u: return ai(r)
+    if 'iframe_api' in u: return r.fulfill(content_type='text/javascript', body=YT)
+    if 'script.google.com' in u: return r.fulfill(headers={'access-control-allow-origin': '*'}, json={'marquee': ['測試公告 [連結](https://example.com)', '第二則公告']})
+    return r.abort()
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch(); cx = b.new_context(viewport={'width': 1280, 'height': 860}, accept_downloads=True, service_workers='allow'); cx.route('**/*', route); g = cx.new_page()
+        g.on('pageerror', lambda e: errs.append(str(e))); g.on('dialog', lambda d: d.accept())
+        def shot(k): shots and g.screenshot(path=f'{shots}/{k}.png')
+        g.goto(U); ok('不是測謊工具' in g.inner_text('#modalBox'), '首訪警語'); g.click('text=我知道了'); g.wait_for_selector('#marqueeBar.show'); ok(g.locator('#marqueeTrack a').count() == 2, '跑馬燈連結')
+        ok(float(g.evaluate("parseFloat(marqueeTrack.style.animationDuration)")) >= 10, '跑馬燈速度'); shot('1source')
+        # 範例
+        g.click('text=載入範例'); ok(g.locator('.ln').count() == 0 and '按播放後' in g.inner_text('#sheet'), '播放前不顯示'); g.click('#tg'); g.wait_for_timeout(1800); k = g.locator('.ln').count(); ok(0 < k < 4, f'逐句出現 {k}')
+        g.evaluate("document.getElementById('seek').value=62;document.getElementById('seek').dispatchEvent(new Event('input',{bubbles:true}))"); g.wait_for_timeout(700); shot('2live'); ok(g.locator('.ln').count() >= 11, '拖曳後同步'); ok(g.locator('.ln.now').count() == 1, '目前句')
+        g.check('#optAll'); ok(g.locator('.ln').count() == 21, '全部句子'); ok(g.locator('.ln:not(.other)').count() == 15, '鎖定人物'); t0 = g.locator('.tag').count(); g.locator('.tag button').first.click(); ok(g.locator('.tag').count() == t0 - 1, '移除標記')
+        g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok(all(x in r for x in ['不判斷真假', '前後對不上的說法', '12 家', '學理依據', '人工修正 1 處', '限制']), '報告內容'); ok('說謊機率' not in r, '不給分數'); shots and g.locator('.rep').screenshot(path=f'{shots}/3report.png')
+        with g.expect_download() as d: g.click('text=下載報告網頁')
+        s = open(d.value.path(), encoding='utf8').read(); ok('逐句標記' in s and '<script' not in s, '報告下載'); ok('| 時間 |' in g.evaluate('_tool.md()'), 'Markdown')
+        g.emulate_media(media='print'); ok(not g.is_visible('.tabs') and g.is_visible('.rep') and g.is_visible('#pdfWatermark'), '列印'); g.emulate_media(media='screen')
+        # AI 讀 YouTube
+        g.click('nav >> text=1 選影片'); g.fill('#url', 'https://youtu.be/abcdefghijk'); g.click('text=開始讀取影片'); ok('需要 Gemini 金鑰' in g.inner_text('#srcMsg'), '缺金鑰提示')
+        g.click('text=前往設定'); g.fill('#aiKey', 'TESTKEY'); g.click('#modalBox >> text=關閉'); ok('已設定' in g.inner_text('#panel-source'), '金鑰狀態'); ok(g.input_value('#url').endswith('abcdefghijk'), '網址保留')
+        g.fill('#r1', '15:00'); g.click('text=開始讀取影片'); g.wait_for_selector('.side'); v = [c for c in calls if 'fileData' in c[1]['contents'][0]['parts'][0]]; ok(len(v) == 2, '分段讀取'); ok(v[0][1]['contents'][0]['parts'][0]['fileData']['fileUri'] == 'https://www.youtube.com/watch?v=abcdefghijk', '影片網址'); ok('TESTKEY' not in v[0][0] and v[0][2]['x-goog-api-key'] == 'TESTKEY', '金鑰放標頭')
+        S = g.evaluate('JSON.parse(JSON.stringify(_tool.S))'); ok([x['t'] for x in S['segs']] == [1, 4, 605], f"時間校正 {S['segs']}"); ok(S['target'] == '講者B', '預設人物'); ok(g.locator('#pickNote img').count() == 0 and g.locator('#sheet b').count() == 0, '防止插入網頁碼')
+        g.click('#aiBtn'); g.wait_for_function("liveMsg.innerText.includes('AI 分析完成')"); ok('已自動排除' in g.inner_text('#liveMsg'), '假引文排除'); ok(g.locator('.why').count() > 0, 'AI 理由')
+        # YouTube 同步
+        g.uncheck('#optAll'); g.evaluate('_yt.seekTo(5);_yt.playVideo()'); g.wait_for_timeout(500); ok(g.locator('.ln').count() == 2, '跟著 YouTube 出現'); g.locator('.tm').nth(1).click(); ok(abs(g.evaluate('_yt.getCurrentTime()') - 4) < .01, '點時間跳轉')
+        g.click('nav >> text=3 報告'); r = g.inner_text('.rep'); ok('店數不同' in r and '他為什麼說謊' not in r and '發言量不足' in r, 'AI 報告'); ok(g.locator('.rep a[href*="t=605s"]').count() > 0, '時間連結')
+        # 改名、換人
+        g.click('nav >> text=2 即時分析'); g.click('text=改名或合併人物'); g.fill('[data-ren="講者B"]', '王先生'); g.click('text=儲存'); ok('王先生' in g.inner_text('#pick'), '改名'); g.click('#pick >> text=講者A'); ok(g.evaluate('_tool.S.sum') is None, '換人清除舊結論')
+        # 貼上逐字稿
+        g.click('nav >> text=1 選影片'); g.fill('#paste', '0:01\n大家好。\n0:05\n今天有20個人。'); g.click('text=使用這份逐字稿'); ok(g.evaluate('_tool.S.segs.length') == 2, '貼上')
+        g.click('text=貼回 AI 回覆'); g.fill('#aiBox', '好的：{"items":[{"id":"s2","type":"事實","tags":[{"code":"VA_YES","quote":"20個人","why":"有人數"}],"check":""}]}'); g.click('#modalBox >> text=套用'); ok('已套用 1 句' in g.inner_text('#liveMsg'), '貼回')
+        # 設定
+        g.click('text=⚙ 常用設定'); g.locator('summary', has_text='顯示').click(); g.click('text=大字 >> nth=-1'); ok(g.evaluate("document.documentElement.dataset.fsize") == 'xl', '大字'); 
+        if not g.locator('[data-sec=data]').get_attribute('open') is not None: g.locator('summary', has_text='資料').click()
+        with g.expect_download() as d: g.click('text=下載備份檔')
+        bk = d.value.path(); ok('TESTKEY' not in open(bk, encoding='utf8').read(), '備份不含金鑰'); g.click('text=清除全部資料'); g.click('text=確定清除'); ok(g.evaluate('_tool.S.segs.length') == 0 and g.evaluate("localStorage.getItem('sca.ai')") is None, '清除')
+        g.click('text=⚙ 常用設定'); g.set_input_files('#restoreFile', bk); g.wait_for_selector('.side'); ok(g.evaluate('_tool.S.segs.length') == 2, '還原')
+        g.reload(); g.wait_for_selector('.side'); ok(not g.is_visible('#modal'), '第二次不跳警語'); ok(g.evaluate("navigator.serviceWorker.ready.then(r=>r.active.scriptURL)").endswith('service-worker.js'), 'SW'); ok(g.evaluate("fetch('manifest.json').then(r=>r.json()).then(j=>j.icons.length)") == 3, 'manifest')
+        # 手機
+        g.evaluate("localStorage.setItem('sca.fsize','m')"); g.set_viewport_size({'width': 390, 'height': 844}); g.reload(); g.click('nav >> text=1 選影片'); g.click('text=載入範例'); g.check('#optAll')
+        for t in ['2 即時分析', '1 選影片', '3 報告', '學理與限制']:
+            g.click(f'nav >> text={t}'); g.wait_for_timeout(150); ok(g.evaluate('document.documentElement.scrollWidth') <= 390, f'390px {t}'); shot('m-' + t[0])
+        g.goto(U.replace('index', 'manual') + '#creator'); ok('tsaimark@gmail.com' in g.inner_text('#creator'), '創作者'); ok(g.evaluate('document.documentElement.scrollWidth') <= 390, '手冊 390px')
+        ok(not errs, errs); b.close(); print('ok', n)
+finally: srv.kill()
